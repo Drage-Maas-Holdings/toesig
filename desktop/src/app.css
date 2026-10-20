@@ -37,6 +37,12 @@
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-accent-text: var(--accent-text);
+  --color-status-up: var(--status-up);
+  --color-status-up-foreground: var(--status-up-foreground);
+  --color-status-down: var(--status-down);
+  --color-status-down-foreground: var(--status-down-foreground);
+  --color-status-idle: var(--status-idle);
+  --color-status-idle-foreground: var(--status-idle-foreground);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

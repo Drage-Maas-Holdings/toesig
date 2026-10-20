@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { openUrl as openUrlInBrowser } from '@tauri-apps/plugin-opener';
 import { LazyStore } from '@tauri-apps/plugin-store';
 
 // End-to-end builds keep their own settings file, so test runs never touch the
@@ -27,4 +28,9 @@ export async function saveSettings(values: { theme: string; accent: string; work
 // function, so this file stays the only one that imports Tauri.
 export async function call<T = void>(command: string, args?: Record<string, unknown>): Promise<T> {
   return invoke<T>(command, args);
+}
+
+// Opens a link in the default browser. A link in the page itself would replace the app.
+export async function openUrl(url: string): Promise<void> {
+  await openUrlInBrowser(url);
 }

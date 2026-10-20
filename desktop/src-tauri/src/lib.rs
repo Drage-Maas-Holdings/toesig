@@ -10,6 +10,7 @@ use tauri::Manager;
 pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_store::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let paths = paths::resolve(&app.path().app_data_dir()?);
             app.manage(secrets::open_store(&paths));

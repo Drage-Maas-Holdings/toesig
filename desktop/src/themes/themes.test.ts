@@ -97,6 +97,37 @@ describe('themes', () => {
   });
 });
 
+describe('status colours', () => {
+  const statuses = ['up', 'down', 'idle'];
+
+  it('sets a fill and a text colour for each status in every theme', () => {
+    for (const css of [lightCss, darkCss]) {
+      for (const status of statuses) {
+        expect(variableNames(css)).toContain(`--status-${status}`);
+        expect(variableNames(css)).toContain(`--status-${status}-foreground`);
+      }
+    }
+  });
+
+  it('keeps the text on a status badge readable', () => {
+    for (const css of [lightCss, darkCss]) {
+      for (const status of statuses) {
+        const text = variable(css, `--status-${status}-foreground`);
+        const fill = variable(css, `--status-${status}`);
+        expect(contrast(text, fill), `${status} badge`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('keeps the up and down bars visible against the card', () => {
+    for (const css of [lightCss, darkCss]) {
+      for (const status of ['up', 'down']) {
+        expect(contrast(variable(css, `--status-${status}`), variable(css, '--card')), `${status} bar`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+});
+
 describe('app.css', () => {
   it('imports Tailwind and the animate plugin', () => {
     expect(appCss).toContain("@import 'tailwindcss' source('./')");
@@ -118,6 +149,12 @@ describe('app.css', () => {
       '--color-muted-foreground',
       '--color-border',
       '--color-ring',
+      '--color-status-up',
+      '--color-status-up-foreground',
+      '--color-status-down',
+      '--color-status-down-foreground',
+      '--color-status-idle',
+      '--color-status-idle-foreground',
       '--color-accent-text',
     ]) {
       expect(appCss).toContain(name);
