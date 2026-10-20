@@ -1,0 +1,21 @@
+DEFERRED
+- 20 October 2026 | #1 | How many heartbeat bars do the list and the detail view show? | As many as fit the width, newest on the right.
+- 20 October 2026 | #1 | What time range does the response-time chart cover? | The last 24 hours, with no range selector.
+- 20 October 2026 | #1 | What shape does a tag have? | A name and a colour from a fixed palette, several per monitor.
+- 20 October 2026 | #1 | What text and priority do the pushes use? | Title "<name> is down" or "<name> is up", high priority for down, default for recovery and the weekly summary.
+- 20 October 2026 | #1 | What does the weekly summary push look like? | One line per monitor with its 7-day uptime. Downs are not counted, because no down history is stored.
+- 20 October 2026 | #1 | Is the 30-second refresh configurable? | Fixed at 30 seconds for now.
+- 20 October 2026 | #1 | Which time zone and format does the app show? | SAST, 24-hour.
+- 20 October 2026 | #1 | Is a failed ntfy push retried? | No retry in the interim version.
+OUT OF SCOPE
+- 20 October 2026 | #1 | The Django SDK, error ingestion and error grouping. | The full design in DESIGN.md, later issues.
+- 20 October 2026 | #1 | Database health monitoring and registered database assets. | Later issue.
+- 20 October 2026 | #1 | The incident lifecycle with acknowledge and resolve, and project tokens. | Later issue.
+- 20 October 2026 | #1 | The HMAC-signed generic webhook and email alerts. | ntfy only for now.
+- 20 October 2026 | #1 | TCP port, ping, keyword and database monitors. | HTTP(S) only for now.
+- 20 October 2026 | #1 | Certificate expiry (the reference's "Cert Exp." figure). | A Worker's fetch does not expose the certificate.
+- 20 October 2026 | #1 | The SSH section that will replace the "Status Page" button, and public status pages. | Later issue.
+- 20 October 2026 | #1 | Multiple users and accounts. | Personal use only.
+DECISIONS
+NOTES
+- 20 October 2026 | #1 | The free Workers plan allows 5 cron triggers per account, shared with other Workers. | Check before the first deploy.
