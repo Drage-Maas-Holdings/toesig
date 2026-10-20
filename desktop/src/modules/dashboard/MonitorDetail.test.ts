@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent } from '@testing-library/svelte';
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { render, screen, waitFor, within } from '@testing-library/svelte';
 import MonitorDetail from './MonitorDetail.svelte';
@@ -6,8 +7,10 @@ import { beat, detailMonitor } from './fixtures';
 
 const now = Date.UTC(2026, 9, 20, 12, 5) / 1000;
 
-const show = (detail = detailMonitor(1, { name: 'Church site', url: 'https://church.example/' })) =>
-  render(MonitorDetail, { detail, now });
+const handlers = () => ({ onpause: vi.fn(), onedit: vi.fn(), ondelete: vi.fn() });
+
+const show = (detail = detailMonitor(1, { name: 'Church site', url: 'https://church.example/' }), on = handlers()) =>
+  render(MonitorDetail, { detail, now, ...on });
 
 describe('MonitorDetail', () => {
   it('shows the name and the URL as a link', () => {
@@ -74,5 +77,33 @@ describe('MonitorDetail', () => {
     show(detailMonitor(1, { last_ms: 271, beats_24h: [{ ...beat(now - 60, true, 271), reason: null }] }));
     expect(within(screen.getByRole('group', { name: 'Response (Current)' })).getByText('271 ms')).toBeTruthy();
     expect(screen.getByTestId('response-chart')).toBeTruthy();
+  });
+
+  it('shows Resume instead of Pause for a paused monitor', () => {
+    show(detailMonitor(1, { paused: true }));
+    expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+  });
+
+  it('asks to pause a running monitor, and to resume a paused one', async () => {
+    const running = handlers();
+    const { unmount } = show(detailMonitor(1), running);
+    await fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(running.onpause).toHaveBeenCalledOnce();
+    unmount();
+
+    const paused = handlers();
+    show(detailMonitor(1, { paused: true }), paused);
+    await fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(paused.onpause).toHaveBeenCalledOnce();
+  });
+
+  it('asks to edit and to delete', async () => {
+    const on = handlers();
+    show(detailMonitor(1), on);
+    await fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(on.onedit).toHaveBeenCalledOnce();
+    expect(on.ondelete).toHaveBeenCalledOnce();
   });
 });

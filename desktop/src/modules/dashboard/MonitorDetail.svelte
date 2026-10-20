@@ -1,5 +1,6 @@
 <script lang="ts">
   import Pause from '@lucide/svelte/icons/pause';
+  import Play from '@lucide/svelte/icons/play';
   import SquarePen from '@lucide/svelte/icons/square-pen';
   import Trash2 from '@lucide/svelte/icons/trash-2';
   import { Button } from '$lib/components/ui/button/index.js';
@@ -10,8 +11,15 @@
   import Stats from './Stats.svelte';
   import { checkEvery, displayStatus, statusLabel, type DetailMonitor } from './monitors';
 
-  // `now` is when `detail` arrived, which ends the chart's 24 hours.
-  let { detail, now }: { detail: DetailMonitor; now: number } = $props();
+  // `now` is when `detail` arrived, which ends the chart's 24 hours. `onpause` pauses a running
+  // monitor and resumes a paused one.
+  let {
+    detail,
+    now,
+    onpause,
+    onedit,
+    ondelete,
+  }: { detail: DetailMonitor; now: number; onpause: () => void; onedit: () => void; ondelete: () => void } = $props();
 
   const status = $derived(displayStatus(detail));
 
@@ -37,17 +45,21 @@
     >
   </div>
 
-  <!-- The next sub-issue connects these three. -->
   <div class="flex flex-wrap gap-2">
-    <Button variant="outline" class="gap-1.5 rounded-full">
-      <Pause aria-hidden="true" />
-      <span>Pause</span>
+    <Button variant="outline" class="gap-1.5 rounded-full" onclick={onpause}>
+      {#if detail.paused}
+        <Play aria-hidden="true" />
+        <span>Resume</span>
+      {:else}
+        <Pause aria-hidden="true" />
+        <span>Pause</span>
+      {/if}
     </Button>
-    <Button variant="secondary" class="gap-1.5 rounded-full">
+    <Button variant="secondary" class="gap-1.5 rounded-full" onclick={onedit}>
       <SquarePen aria-hidden="true" />
       <span>Edit</span>
     </Button>
-    <Button variant="destructive" class="gap-1.5 rounded-full">
+    <Button variant="destructive" class="gap-1.5 rounded-full" onclick={ondelete}>
       <Trash2 aria-hidden="true" />
       <span>Delete</span>
     </Button>

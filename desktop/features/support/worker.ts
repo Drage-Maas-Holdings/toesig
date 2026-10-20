@@ -46,3 +46,8 @@ export async function runCron() {
   const response = await fetch(`${WORKER_URL}/cdn-cgi/local/scheduled?cron=*+*+*+*+*&time=${clock}`);
   if (!response.ok) throw new Error(`The scheduled run answered ${response.status}`);
 }
+
+export async function countMonitors(): Promise<number> {
+  const { monitors } = await workerCall<{ monitors: unknown[] }>('GET', '/monitors');
+  return monitors.length;
+}

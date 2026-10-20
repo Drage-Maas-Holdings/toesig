@@ -16,6 +16,8 @@ let failure: unknown;
 // Held back until the test lets a detail request answer, to test slow responses.
 let holdDetail: Map<number, () => void>;
 
+const monitorAt = (path: string) => monitors.find((m) => m.id === Number(path.split('/')[2])) ?? null;
+
 async function setup(initial: ListMonitor[] = [listMonitor(1), listMonitor(2)]) {
   calls = [];
   monitors = initial;
@@ -26,6 +28,11 @@ async function setup(initial: ListMonitor[] = [listMonitor(1), listMonitor(2)]) 
     const { baseUrl, method, path } = args as Call;
     calls.push({ baseUrl, method, path });
     if (failure !== undefined) return Promise.reject(failure);
+    if (method === 'PATCH') return monitorAt(path);
+    if (method === 'DELETE') {
+      monitors = monitors.filter((m) => m.id !== Number(path.split('/')[2]));
+      return null;
+    }
     if (path === '/monitors') return { monitors, limit: 20 };
     const id = Number(path.split('/')[2]);
     const found = monitors.find((m) => m.id === id);
@@ -156,6 +163,56 @@ describe('dashboard state', () => {
     dashboard.search = 'giv';
     expect(dashboard.visible.map((m) => m.id)).toEqual([2]);
     expect(dashboard.detail?.id).toBe(1);
+  });
+});
+
+describe('changing a monitor', () => {
+  it('pauses a monitor with PATCH, then refreshes the list and the details at once', async () => {
+    await setup();
+    await dashboard.refresh();
+    await dashboard.select(1);
+    calls.length = 0;
+
+    await dashboard.setPaused(1, true);
+
+    expect(calls[0]).toEqual({ baseUrl: WORKER, method: 'PATCH', path: '/monitors/1' });
+    expect(calls.slice(1).map((c) => c.path)).toEqual(['/monitors', '/monitors/1']);
+  });
+
+  it('resumes a monitor with PATCH', async () => {
+    await setup();
+    await dashboard.refresh();
+    calls.length = 0;
+    await dashboard.setPaused(2, false);
+    expect(calls[0]).toEqual({ baseUrl: WORKER, method: 'PATCH', path: '/monitors/2' });
+  });
+
+  it('deletes a monitor with DELETE, then refreshes, and the selection goes with it', async () => {
+    await setup();
+    await dashboard.refresh();
+    await dashboard.select(2);
+    calls.length = 0;
+
+    await dashboard.remove(2);
+
+    expect(calls[0]).toEqual({ baseUrl: WORKER, method: 'DELETE', path: '/monitors/2' });
+    expect(dashboard.monitors.map((m) => m.id)).toEqual([1]);
+    expect(dashboard.selectedId).toBeNull();
+    expect(dashboard.detail).toBeNull();
+  });
+
+  it('shows the error of a failed change and leaves the screen as it was', async () => {
+    await setup();
+    await dashboard.refresh();
+    await dashboard.select(1);
+    failure = { kind: 'network', message: 'The Worker could not be reached.' };
+
+    await dashboard.setPaused(1, true);
+    expect(dashboard.error).toBe('The Worker could not be reached.');
+    await dashboard.remove(1);
+    expect(dashboard.error).toBe('The Worker could not be reached.');
+    expect(dashboard.monitors.map((m) => m.id)).toEqual([1, 2]);
+    expect(dashboard.selectedId).toBe(1);
   });
 });
 

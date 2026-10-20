@@ -1,5 +1,6 @@
 import { errorMessage } from '../../lib/errors';
 import { workerApi } from '../../lib/worker';
+import { deleteMonitor, updateMonitor } from '../monitors/api';
 import { filterMonitors, type DetailMonitor, type ListMonitor } from './monitors';
 
 // Fixed at 30 seconds for now (reports/notes.txt).
@@ -54,6 +55,17 @@ async function select(id: number) {
   }
 }
 
+/** Sends a change to the Worker and then refreshes at once, rather than waiting for the timer. */
+async function change(write: () => Promise<unknown>) {
+  try {
+    await write();
+  } catch (e) {
+    error = errorMessage(e);
+    return;
+  }
+  await refresh();
+}
+
 export const dashboard = {
   get monitors() {
     return monitors;
@@ -86,6 +98,8 @@ export const dashboard = {
 
   refresh,
   select,
+  setPaused: (id: number, paused: boolean) => change(() => updateMonitor(id, { paused })),
+  remove: (id: number) => change(() => deleteMonitor(id)),
 
   /** Refreshes now and then every 30 seconds. Returns the function that stops it. */
   start(): () => void {
