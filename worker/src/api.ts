@@ -1,4 +1,5 @@
 import pkg from '../package.json';
+import { addListFigures, getDetail } from './figures';
 import {
   createMonitor,
   deleteMonitor,
@@ -19,6 +20,8 @@ const encoder = new TextEncoder();
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 }
+
+const nowSeconds = () => Math.floor(Date.now() / 1000);
 
 const notFound = () => json({ error: 'not_found' }, 404);
 const methodNotAllowed = () => json({ error: 'method_not_allowed' }, 405);
@@ -81,7 +84,10 @@ async function route(request: Request, env: Cloudflare.Env): Promise<Response> {
   if (!authorised(request, env.ADMIN_API_TOKEN)) return json({ error: 'unauthorized' }, 401);
 
   if (pathname === '/monitors') {
-    if (method === 'GET') return json({ monitors: await listMonitors(env.DB), limit: MAX_MONITORS });
+    if (method === 'GET') {
+      const monitors = await addListFigures(env.DB, await listMonitors(env.DB), nowSeconds());
+      return json({ monitors, limit: MAX_MONITORS });
+    }
     if (method === 'POST') {
       const monitor = await createMonitor(env.DB, validateCreate(await readBody(request)));
       return monitor
@@ -95,7 +101,7 @@ async function route(request: Request, env: Cloudflare.Env): Promise<Response> {
   if (one) {
     const id = Number(one[1]);
     if (method === 'GET') {
-      const monitor = await getMonitor(env.DB, id);
+      const monitor = await getDetail(env.DB, id, nowSeconds());
       return monitor ? json(monitor) : notFound();
     }
     if (method === 'PATCH') {

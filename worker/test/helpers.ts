@@ -8,6 +8,8 @@ export const TOKEN = 'test-admin-token';
 interface CallOptions {
   /** `undefined` sends the right token, `null` sends none. */
   token?: string | null;
+  /** The bindings the Worker sees, for tests that wrap DB. */
+  env?: Cloudflare.Env;
   origin?: string;
   headers?: Record<string, string>;
   body?: unknown;
@@ -24,7 +26,7 @@ export async function call(method: string, path: string, opts: CallOptions = {})
     body = JSON.stringify(opts.body);
     headers.set('Content-Type', 'application/json');
   }
-  return worker.fetch(new Request(`https://toesig.test${path}`, { method, headers, body }), env);
+  return worker.fetch(new Request(`https://toesig.test${path}`, { method, headers, body }), opts.env ?? env);
 }
 
 export async function json<T = any>(res: Response): Promise<T> {
@@ -100,18 +102,49 @@ export async function hourRows(monitorId?: number): Promise<HourRow[]> {
   return results.map((r) => ({ ...r, beats: JSON.parse(r.beats) }));
 }
 
-/** Wraps DB so the rows read and written by every `batch()` are totalled. */
+/** Wraps DB so the rows read and written by every query and batch are totalled. */
 export function countingDb() {
-  const stats = { rowsWritten: 0, rowsRead: 0 };
-  const db = new Proxy(env.DB, {
+  const stats = { rowsRead: 0, rowsWritten: 0 };
+  const originals = new WeakMap<object, D1PreparedStatement>();
+  const add = (meta: D1Meta) => {
+    stats.rowsRead += meta.rows_read;
+    stats.rowsWritten += meta.rows_written;
+  };
+
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const proxy: D1PreparedStatement = new Proxy(statement, {
+      get(target, prop) {
+        if (prop === 'bind') return (...values: unknown[]) => wrap(target.bind(...values));
+        if (prop === 'all' || prop === 'run') {
+          return async () => {
+            const result = await target[prop]();
+            add(result.meta);
+            return result;
+          };
+        }
+        if (prop === 'first') {
+          return async (column?: string) => {
+            const result = await target.all<Record<string, unknown>>();
+            add(result.meta);
+            const row = result.results[0] ?? null;
+            return column === undefined ? row : (row?.[column] ?? null);
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    originals.set(proxy, statement);
+    return proxy;
+  };
+
+  const db: D1Database = new Proxy(env.DB, {
     get(target, prop) {
+      if (prop === 'prepare') return (sql: string) => wrap(target.prepare(sql));
       if (prop === 'batch') {
         return async (statements: D1PreparedStatement[]) => {
-          const results = await target.batch(statements);
-          for (const r of results) {
-            stats.rowsWritten += r.meta.rows_written;
-            stats.rowsRead += r.meta.rows_read;
-          }
+          const results = await target.batch(statements.map((s) => originals.get(s) ?? s));
+          for (const result of results) add(result.meta);
           return results;
         };
       }
@@ -119,5 +152,41 @@ export function countingDb() {
       return typeof value === 'function' ? value.bind(target) : value;
     },
   });
+
   return { db, stats, env: { ...env, DB: db } as Cloudflare.Env };
+}
+
+/** A stored check: [second_in_hour, ok (1 or 0), ms or null, reason when it failed]. */
+export type Beat = [number, 0 | 1, number | null] | [number, 0 | 1, number | null, string];
+
+/** Inserts an hour row whose counters are worked out from its beats. */
+export async function seedBeats(monitorId: number, hour: number, beats: Beat[]): Promise<void> {
+  const up = beats.filter((b) => b[1] === 1).length;
+  const timed = beats.filter((b) => b[2] !== null).length;
+  const totalMs = beats.reduce((sum, b) => sum + (b[2] ?? 0), 0);
+  await env.DB.prepare('INSERT INTO check_hours (monitor_id, hour, checks, up, timed, total_ms, beats) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(monitorId, hour, beats.length, up, timed, totalMs, JSON.stringify(beats))
+    .run();
+}
+
+/** Inserts an hour row with the given counters and no beats. */
+export async function seedCounters(
+  monitorId: number,
+  hour: number,
+  c: { checks: number; up: number; timed?: number; total_ms?: number },
+): Promise<void> {
+  await env.DB.prepare('INSERT INTO check_hours (monitor_id, hour, checks, up, timed, total_ms) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(monitorId, hour, c.checks, c.up, c.timed ?? c.checks, c.total_ms ?? 0)
+    .run();
+}
+
+/** Inserts 721 hourly rows for a monitor, the current hour and the 720 before it. */
+export async function seedThirtyDays(monitorId: number, currentHour: number): Promise<void> {
+  await env.DB.prepare(
+    `WITH RECURSIVE h(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM h WHERE n < 720)
+     INSERT INTO check_hours (monitor_id, hour, checks, up, timed, total_ms, beats)
+     SELECT ?1, ?2 - n * 3600, 60, 59, 60, 6000, '[[0,1,100],[60,1,100]]' FROM h`,
+  )
+    .bind(monitorId, currentHour)
+    .run();
 }
