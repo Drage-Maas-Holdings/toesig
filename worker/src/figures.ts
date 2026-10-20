@@ -15,7 +15,7 @@ export interface DetailBeat extends Beat {
 export type ListMonitor = Monitor & { uptime_24h: number | null; beats: Beat[] };
 export type DetailMonitor = ListMonitor & { avg_ms_24h: number | null; uptime_30d: number | null; beats_24h: DetailBeat[] };
 
-interface Counters {
+export interface Counters {
   checks: number | null;
   up: number | null;
   timed: number | null;
@@ -29,14 +29,14 @@ interface BeatsRow {
 
 // The summary queries read only counter columns, and the beats queries only the hours they show. A window
 // of W hours is the current hour's row and the W before it, so it is accurate to the hour.
-const COUNTERS = `SELECT SUM(checks) AS checks, SUM(up) AS up, SUM(timed) AS timed, SUM(total_ms) AS total_ms
+export const COUNTERS = `SELECT SUM(checks) AS checks, SUM(up) AS up, SUM(timed) AS timed, SUM(total_ms) AS total_ms
   FROM check_hours WHERE monitor_id = ?1 AND hour >= ?2 AND hour <= ?3`;
 const BEATS = 'SELECT hour, beats FROM check_hours WHERE monitor_id = ?1 AND hour >= ?2 AND hour <= ?3 ORDER BY hour';
 
-const currentHour = (now: number) => now - (now % HOUR_S);
+export const currentHour = (now: number) => now - (now % HOUR_S);
 
 /** Up checks as a percentage with two decimals, or null when the window has no checks. */
-const uptime = (c: Counters): number | null => (c.checks ? Math.round(((c.up ?? 0) / c.checks) * 10_000) / 100 : null);
+export const uptime = (c: Counters): number | null => (c.checks ? Math.round(((c.up ?? 0) / c.checks) * 10_000) / 100 : null);
 
 /** Expands stored `[second, ok, ms, reason?]` entries to absolute times, keeping those after `since`. */
 function expandBeats(rows: BeatsRow[], since: number): DetailBeat[] {
