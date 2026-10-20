@@ -1,4 +1,136 @@
-# Lightweight Application Monitoring
+# Toesig
+
+Toesig watches web addresses and tells you when one goes down. This is the interim version. It does one job: uptime monitoring with a push to your phone. The full platform, with the Django SDK, error tracking and incidents, is described under "Planned" at the end.
+
+## What the interim version does
+
+- A Cloudflare Worker checks up to 20 web addresses, each at its own interval of 60 seconds or more.
+- A monitor is down after 2 failed checks in a row. The Worker then sends a push through ntfy, and sends another when the address works again, with the time it was down.
+- On Mondays at 08:00 SAST the Worker sends a weekly summary with each monitor's uptime over the last 7 days.
+- The desktop app shows each monitor's uptime, heartbeats and response times, and adds, edits, pauses and deletes monitors.
+- Everything runs on the Cloudflare free plan. The Worker reads and writes one D1 database.
+
+[`DESIGN.md`](./DESIGN.md) has the full specification of this version, including the admin API and the free-plan budget.
+
+## Folders
+
+- `worker/` is the Cloudflare Worker. Its tests run in the Workers runtime against a local D1 database.
+- `desktop/` is the Tauri app, written in Svelte. It talks to the Worker through one Rust command, so the admin token never reaches the page.
+
+## Before you start
+
+- Node.js with npm, and the Rust toolchain with the Tauri prerequisites for Linux, to build the app.
+- A Cloudflare account on the free plan. The free plan allows 5 cron triggers per account, shared with your other Workers, and Toesig uses one. If the deploy fails for that reason, remove a trigger you no longer need first.
+- The ntfy app on your phone.
+
+## Run the tests
+
+Run these before you deploy.
+
+```bash
+cd worker && npm install && npm test
+cd ../desktop && npm install
+npm test
+cargo test --manifest-path src-tauri/Cargo.toml
+npm run test:e2e
+```
+
+The end-to-end tests start a local Worker and a small server that stands in for the monitored sites and for ntfy. They need no Cloudflare login.
+
+## Deploy the Worker
+
+Run every command in this section from `worker/`. You run them yourself, because they use your Cloudflare login and your secrets.
+
+1. Sign in to Cloudflare.
+
+   ```bash
+   npx wrangler login
+   ```
+
+2. Create the database.
+
+   ```bash
+   npx wrangler d1 create toesig
+   ```
+
+   Copy the `database_id` it prints into `wrangler.jsonc`, in place of the zeros. Commit the file. The id is not a secret.
+
+3. Create the tables in the live database.
+
+   ```bash
+   npx wrangler d1 migrations apply DB --remote
+   ```
+
+4. Make the secrets. Neither goes into the repository.
+
+   ```bash
+   openssl rand -hex 32            # the admin token
+   echo "toesig-$(openssl rand -hex 12)"   # the ntfy topic name
+   ```
+
+   Keep the admin token in your password manager. Anyone who knows the topic name can read the pushes, so treat it like a password too.
+
+5. Store the secrets in the Worker. Each command asks you to paste the value.
+
+   ```bash
+   npx wrangler secret put ADMIN_API_TOKEN   # the admin token
+   npx wrangler secret put NTFY_URL          # https://ntfy.sh/<the topic name>
+   npx wrangler secret put NTFY_TOKEN        # only for a protected topic, otherwise skip this
+   ```
+
+6. Deploy.
+
+   ```bash
+   npm run deploy
+   ```
+
+   Wrangler prints the Worker's address, which looks like `https://toesig.<your-subdomain>.workers.dev`.
+
+7. Check that it is running. This needs no token.
+
+   ```bash
+   curl https://toesig.<your-subdomain>.workers.dev/health
+   ```
+
+   The answer is `{"status":"ok","version":"0.1.0"}`.
+
+## Subscribe on your phone
+
+Open the ntfy app and subscribe to the topic name from step 4. Use the same server as in `NTFY_URL`, which is `ntfy.sh` unless you host your own.
+
+## Install the app
+
+Run this from `desktop/`.
+
+```bash
+npm install
+npm run desktop:install
+```
+
+The script builds a release binary and installs it for your user, with a launcher entry. It needs no sudo. It copies the app's data folder to a backup first, and it asks you to close Toesig if it is running. Run the command again after any change to the app.
+
+Open Toesig from the launcher. It opens on Settings the first time. Enter the Worker's address and the admin token, then choose Save. Settings shows "Connected" when the Worker accepts the token. The app keeps the token in the system credential store and never in the settings file.
+
+## Check that a real alert reaches you
+
+1. In the app, choose Add New Monitor. Give it a page you control and leave the interval at 60 seconds.
+2. Edit the monitor and change its address to a path that does not exist on that site. A 404 counts as a failed check.
+3. About 2 minutes later, a push titled "<name> is down" arrives on your phone.
+4. Edit the address back. Within a minute or two a push titled "<name> is up" arrives, with the time it was down.
+5. Delete the test monitor.
+
+## Limits
+
+- 20 monitors. The 21st is refused with "Toesig is limited to 20 monitors."
+- Only HTTP and HTTPS addresses. A check follows redirects, waits up to 10 seconds, and counts a final status of 200 to 299 as up.
+- A push that ntfy does not accept is logged and not retried.
+- Check results older than 30 days are deleted at 00:00 UTC.
+
+## Planned
+
+The sections below describe the full platform. None of it is built yet.
+
+### Lightweight Application Monitoring
 
 A lightweight, self-hosted-feeling monitoring platform for tracking application errors, service uptime, and database health across personal projects — without the complexity or overhead of traditional observability stacks.
 
@@ -8,7 +140,7 @@ The project consists of three core components:
 - **Cloudflare Worker API:** A serverless backend responsible for event ingestion, health checks, incident management, and webhook notifications. Cloudflare D1 provides persistent storage for projects, errors, check results, incidents, and notification deliveries.
 - **Tauri Desktop App:** A lightweight desktop dashboard for viewing application health, investigating errors, tracking incidents, and managing monitored services.
 
-## Core Features
+#### Core Features
 
 - **Error Tracking:** Capture and group recurring application exceptions into actionable incidents.
 - **Uptime Monitoring:** Periodically check application health endpoints and track availability and response times.
@@ -17,7 +149,7 @@ The project consists of three core components:
 - **Notifications:** Send webhook notifications when incidents open or recover, with persistent delivery tracking and retries.
 - **Deployment Visibility:** Associate errors with environments and release versions to help identify regressions.
 
-## Design Principles
+#### Design Principles
 
 - **Minimal by design:** Focus on errors, uptime, and incidents rather than building a general-purpose observability platform.
 - **Low operational overhead:** Use Cloudflare Workers and D1 to avoid maintaining dedicated monitoring servers and databases.
@@ -26,7 +158,7 @@ The project consists of three core components:
 - **Privacy and security:** Use project-scoped credentials, redact sensitive data, and protect health-check and webhook targets.
 - **Incident-driven:** Prioritize actionable incidents and recovery notifications over overwhelming dashboards with raw telemetry.
 
-## Deployment Model
+#### Deployment Model
 
 The whole platform runs as **one shared Cloudflare Worker over one shared D1 database**, no custom domain required. Projects are separated by scoped tokens, not by separate deployments.
 
@@ -36,7 +168,7 @@ The whole platform runs as **one shared Cloudflare Worker over one shared D1 dat
 - **Monitored apps** keep running normal traffic; checks happen from the Worker against each app's health URL.
 - **Desktop app** is a viewer + incident-action client only — it never runs checks or holds database credentials.
 
-## Initial Scope
+#### Initial Scope
 
 The proof of concept targets personal use across multiple Django applications, with a generic webhook as the initial notification channel. It uses a Cloudflare Worker API, D1 storage, a Python SDK, and a Tauri desktop application.
 
@@ -44,9 +176,9 @@ The initial release deliberately excludes distributed tracing interfaces, advanc
 
 **The goal is simple:** know when an application or its database is failing, understand what went wrong, and be notified when action is needed — through one small, maintainable monitoring tool.
 
-## Quick Start
+#### Quick Start
 
-### 1. Add monitoring to a Django app (5–10 min)
+##### 1. Add monitoring to a Django app (5–10 min)
 
 Prerequisites: the Worker from section 2 is deployed (or you have an `API_URL` + token from someone who did), and your app can reach it over HTTPS.
 
@@ -96,7 +228,7 @@ Prerequisites: the Worker from section 2 is deployed (or you have an `API_URL` +
 
 5. Trigger an error (or hit `/healthz/`); within 5 minutes an incident appears in the desktop app and a webhook fires.
 
-### 2. Deploy the platform (15–30 min)
+##### 2. Deploy the platform (15–30 min)
 
 1. **Create the Worker project** (Node + Wrangler installed):
 
@@ -150,13 +282,13 @@ Prerequisites: the Worker from section 2 is deployed (or you have an `API_URL` +
 
 7. **Run the desktop app**, point it at `<worker>.workers.dev`, and enter the admin token (stored in the OS keyring). The project, its checks, incidents, and notification deliveries appear.
 
-## API Surface (initial)
+#### API Surface (initial)
 
 - `POST /ingest/errors` — Bearer project token; ingest one error event.
 - `GET /health` — unauthenticated Worker self-health.
 - `GET|POST /admin/projects[...]` — Bearer admin token; provisioning and management.
 - `GET /incidents`, `POST /incidents/:id/acknowledge`, `POST /incidents/:id/resolve` — Bearer admin token.
 
-## Further Detail
+#### Further Detail
 
 See [`DESIGN.md`](./DESIGN.md) for the full agreed specification (data model, incident lifecycle, retry/retention rules, and security constraints).
