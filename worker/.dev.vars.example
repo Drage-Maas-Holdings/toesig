@@ -1,0 +1,6 @@
+# Copy to .dev.vars for `wrangler dev`. git ignores .dev.vars.
+# In production these are set with `wrangler secret put <NAME>`.
+ADMIN_API_TOKEN=dev-admin-token
+NTFY_URL=https://ntfy.sh/toesig-dev-topic
+# Set only for a protected or self-hosted ntfy topic.
+# NTFY_TOKEN=
