@@ -27,7 +27,7 @@ export interface Monitor {
   created_at: number;
 }
 
-type MonitorRow = Omit<Monitor, 'tags' | 'paused'> & { tags: string; paused: number };
+export type MonitorRow = Omit<Monitor, 'tags' | 'paused'> & { tags: string; paused: number };
 
 export class ValidationError extends Error {
   constructor(
@@ -38,7 +38,7 @@ export class ValidationError extends Error {
   }
 }
 
-const toMonitor = (row: MonitorRow): Monitor => ({
+export const toMonitor = (row: MonitorRow): Monitor => ({
   ...row,
   tags: JSON.parse(row.tags) as Tag[],
   paused: row.paused === 1,

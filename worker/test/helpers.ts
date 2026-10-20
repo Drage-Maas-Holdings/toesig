@@ -1,4 +1,6 @@
+import { createScheduledController } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
+import { vi } from 'vitest';
 import worker from '../src/index';
 
 export const TOKEN = 'test-admin-token';
@@ -54,4 +56,68 @@ export async function seedHour(monitorId: number, hour: number): Promise<void> {
   )
     .bind(monitorId, hour)
     .run();
+}
+
+/** 20 October 2026, 12:00 UTC, a Tuesday. */
+export const T0 = Date.UTC(2026, 9, 20, 12, 0, 0);
+export const S0 = T0 / 1000;
+
+/** Runs the cron handler as if it fired at `scheduledTime` (milliseconds). */
+export async function runCron(scheduledTime: number, cronEnv: Cloudflare.Env = env): Promise<void> {
+  await worker.scheduled(createScheduledController({ scheduledTime, cron: '* * * * *' }), cronEnv);
+}
+
+type SiteHandler = (url: string, init: RequestInit) => Response | Promise<Response>;
+
+/** Replaces global fetch, so monitored sites and ntfy answer from the handler. */
+export function stubFetch(handler: SiteHandler) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => handler(String(input), init ?? {}));
+}
+
+export async function setColumns(id: number, columns: Record<string, unknown>): Promise<void> {
+  const names = Object.keys(columns);
+  await env.DB.prepare(`UPDATE monitors SET ${names.map((n) => `${n} = ?`).join(', ')} WHERE id = ?`)
+    .bind(...names.map((n) => columns[n]), id)
+    .run();
+}
+
+export interface HourRow {
+  monitor_id: number;
+  hour: number;
+  checks: number;
+  up: number;
+  timed: number;
+  total_ms: number;
+  beats: any[];
+}
+
+export async function hourRows(monitorId?: number): Promise<HourRow[]> {
+  const stmt =
+    monitorId === undefined
+      ? env.DB.prepare('SELECT * FROM check_hours ORDER BY monitor_id, hour')
+      : env.DB.prepare('SELECT * FROM check_hours WHERE monitor_id = ? ORDER BY hour').bind(monitorId);
+  const { results } = await stmt.all<Omit<HourRow, 'beats'> & { beats: string }>();
+  return results.map((r) => ({ ...r, beats: JSON.parse(r.beats) }));
+}
+
+/** Wraps DB so the rows read and written by every `batch()` are totalled. */
+export function countingDb() {
+  const stats = { rowsWritten: 0, rowsRead: 0 };
+  const db = new Proxy(env.DB, {
+    get(target, prop) {
+      if (prop === 'batch') {
+        return async (statements: D1PreparedStatement[]) => {
+          const results = await target.batch(statements);
+          for (const r of results) {
+            stats.rowsWritten += r.meta.rows_written;
+            stats.rowsRead += r.meta.rows_read;
+          }
+          return results;
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+  return { db, stats, env: { ...env, DB: db } as Cloudflare.Env };
 }
