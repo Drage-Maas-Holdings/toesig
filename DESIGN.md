@@ -61,7 +61,7 @@ Two tables, in `worker/migrations/0001_init.sql`. Neither has a secondary index,
 - `checks`, `up`, `timed` (checks that got a response) and `total_ms` (sum of their response times) are the hourly summary.
 - `beats` is a JSON array of that hour's checks. Each check is `[second_in_hour, ok, ms]`, with a fourth element, the reason, when the check failed. `ms` is `null` when there was no response.
 
-Each check is one `INSERT ... ON CONFLICT (monitor_id, hour) DO UPDATE` that adds to the counters and appends to `beats` with `json_insert(beats, '$[#]', json(?))`, plus one `UPDATE monitors`. The cron sends all of a run's writes in one `DB.batch()`.
+Each check is one `INSERT ... SELECT ... WHERE EXISTS ... ON CONFLICT (monitor_id, hour) DO UPDATE` (see "Checks" step 5 for the guard) that adds to the counters and appends to `beats` with `json_insert(beats, '$[#]', json(?))`, plus one `UPDATE monitors`. The cron sends all of a run's writes in one `DB.batch()`.
 
 The free-plan budget, with 20 monitors at 60 seconds:
 - Writes: 2 rows per check, 57,600 a day, plus up to 480 a day for deleting old hours. The limit is 100,000.
@@ -89,7 +89,7 @@ Each cron run:
 - A push is a `POST` to `NTFY_URL` with a plain-text body and the ntfy headers `Title`, `Priority` and `Tags`. When `NTFY_TOKEN` is set, it goes in `Authorization: Bearer`.
 - Down: title `<name> is down`, priority `high`, body with the URL, the reason and the time of the first failure.
 - Recovery: title `<name> is up`, priority `default`, body with the URL and how long it was down.
-- Weekly: title `Weekly uptime`, priority `default`, one line per monitor with its uptime over the last 7 days, from the `check_hours` counters.
+- Weekly: title `Weekly uptime`, priority `default`, one line per monitor, paused ones included, with its uptime over the last 7 days from the `check_hours` counters, or `no checks`. Downs are not counted, because no down history is stored. A missed Monday 06:00 UTC run sends no summary that week.
 - Times in pushes are SAST, which is UTC+2 all year, written as `14:05` or `20 October 2026 14:05`.
 
 ## Desktop app
@@ -112,7 +112,7 @@ Each cron run:
 - Screens: Dashboard and Settings, switched by in-memory state as in Taskflow's `navigation.svelte.ts`. The app opens on Settings when no Worker URL or key is saved.
 - The header has the logo and "Toesig" on the left. On the right are "Status Page" (disabled, to become SSH later), "Dashboard" and "Settings".
 - Dashboard: "Add New Monitor" and the searchable monitor list on the left, and the selected monitor's details on the right, as in `uptime-kuma-ref.jpeg`. There is no Cert Exp. figure. The list and the selected monitor refresh every 30 seconds.
-- Status colours: up is green, down is red, paused and pending are grey. A heartbeat bar is green for an up check, red for a failed one and grey where there is no check.
+- Status colours: up is green, down is red, paused and pending are grey. A heartbeat bar is green for an up check, red for a failed one and grey where there is no check. The bars show as many checks as fit the width, newest on the right.
 - Times show in SAST, 24-hour.
 - Window, capabilities and the wdio build setup follow Taskflow (see its DESIGN.md, "Tests" and "End-to-end overrides").
 - `npm run desktop:install` uses the standard script from `~/Code/configs/prompts/default-stack.md` with `app_id="toesig"`.
@@ -141,8 +141,8 @@ Scenarios run a check by calling `http://127.0.0.1:8788/cdn-cgi/local/scheduled?
 - 20 October 2026. A monitor goes down after 2 failed checks in a row and recovers on the first success. Each transition sends one ntfy push.
 - 20 October 2026. ntfy.sh on a long random topic. The topic URL is a secret, because anyone who knows it can read the pushes.
 - 20 October 2026. The desktop app reaches the Worker only through the Rust `api` command, so the key stays in Rust and the webview needs no CSP or CORS exceptions for a user-chosen URL.
-- 21 October 2026 (#1). A check's writes are conditional on the monitor being unchanged since the run read it (still present, not paused, same URL). A delete, pause or URL change during a running check therefore leaves no orphan row, sends no push and keeps the `pending` reset.
 - 20 October 2026. Monitors stand alone. Projects, tokens and incidents from the planned design are not built, and a later issue links monitors to projects.
+- 21 October 2026 (#1). A check's writes are conditional on the monitor being unchanged since the run read it (still present, not paused, same URL). A delete, pause or URL change during a running check therefore leaves no orphan row, sends no push and keeps the `pending` reset.
 
 ## Planned full design (not built)
 
