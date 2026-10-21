@@ -10,8 +10,7 @@
     {
       "binding": "DB",
       "database_name": "toesig",
-      // Placeholder until `wrangler d1 create toesig` makes the real database.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "eda42deb-7966-43e8-b0c7-e8d4e57909f7",
       "migrations_dir": "migrations"
     }
   ]
