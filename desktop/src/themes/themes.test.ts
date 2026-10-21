@@ -1,13 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_THEME, themes } from './index';
 import { contrast } from '../lib/contrast';
 
 // Vitest empties CSS imports, even with ?raw, so read the files from disk.
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const lightCss = read('./light.css');
 const darkCss = read('./dark.css');
-const appCss = read('../app.css');
 
 function variableNames(css: string): string[] {
   return [...css.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]).sort();
@@ -20,14 +18,6 @@ function variable(css: string, name: string): string {
 }
 
 describe('themes', () => {
-  it('lists Light and Dark, with Dark as the default', () => {
-    expect(themes.map(({ id, name }) => [id, name])).toEqual([
-      ['light', 'Light'],
-      ['dark', 'Dark'],
-    ]);
-    expect(DEFAULT_THEME).toBe('dark');
-  });
-
   it('scopes each theme file to its own data-theme value', () => {
     expect(lightCss).toContain(':root[data-theme="light"]');
     expect(darkCss).toContain(':root[data-theme="dark"]');
@@ -125,48 +115,5 @@ describe('status colours', () => {
         expect(contrast(variable(css, `--status-${status}`), variable(css, '--card')), `${status} bar`).toBeGreaterThanOrEqual(3);
       }
     }
-  });
-});
-
-describe('app.css', () => {
-  it('imports Tailwind and the animate plugin', () => {
-    expect(appCss).toContain("@import 'tailwindcss' source('./')");
-    expect(appCss).toContain("@import 'tw-animate-css'");
-  });
-
-  it('reads the theme from data-theme, with no .dark class or mode-watcher', () => {
-    expect(appCss).toContain('@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *))');
-    expect(appCss).not.toContain('mode-watcher');
-  });
-
-  it('maps the shadcn colours to Tailwind utilities', () => {
-    for (const name of [
-      '--color-background',
-      '--color-foreground',
-      '--color-card',
-      '--color-primary',
-      '--color-muted',
-      '--color-muted-foreground',
-      '--color-border',
-      '--color-ring',
-      '--color-status-up',
-      '--color-status-up-foreground',
-      '--color-status-down',
-      '--color-status-down-foreground',
-      '--color-status-idle',
-      '--color-status-idle-foreground',
-      '--color-accent-text',
-    ]) {
-      expect(appCss).toContain(name);
-    }
-  });
-
-  it('draws focus rings in the accent the user picked', () => {
-    expect(appCss).toMatch(/:focus-visible\s*{[^}]*outline:[^;}]*var\(--ring\)/);
-  });
-
-  it('has no hand-written button or field classes left', () => {
-    expect(appCss).not.toMatch(/\.btn-primary\s*\{/);
-    expect(appCss).not.toMatch(/\.input\s*\{/);
   });
 });

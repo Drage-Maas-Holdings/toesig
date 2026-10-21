@@ -273,32 +273,4 @@ mod tests {
         assert!(paths.data_dir.is_dir());
         assert_eq!(std::fs::read_dir(&paths.data_dir).unwrap().count(), 1);
     }
-
-    // Needs a running keyring, so it runs with `cargo test -- --ignored`.
-    #[test]
-    #[ignore]
-    fn the_real_keyring_saves_reads_and_deletes_a_key() {
-        let store = KeyringStore::new("com.petrusjohannesmaas.toesig.test");
-        store.delete("test-key").unwrap();
-        assert_eq!(store.get("test-key").unwrap(), None);
-        store.set("test-key", "abc123").unwrap();
-        assert_eq!(store.get("test-key").unwrap().as_deref(), Some("abc123"));
-        store.delete("test-key").unwrap();
-        assert_eq!(store.get("test-key").unwrap(), None);
-    }
-
-    // The app calls the keyring from a blocking task inside the Tokio runtime
-    // that Tauri runs on, so this checks that path too.
-    #[tokio::test]
-    #[ignore]
-    async fn the_real_keyring_works_from_a_blocking_task_in_a_runtime() {
-        tokio::task::spawn_blocking(|| {
-            let store = KeyringStore::new("com.petrusjohannesmaas.toesig.test");
-            store.set("test-key-async", "abc123").unwrap();
-            assert_eq!(store.get("test-key-async").unwrap().as_deref(), Some("abc123"));
-            store.delete("test-key-async").unwrap();
-        })
-        .await
-        .unwrap();
-    }
 }

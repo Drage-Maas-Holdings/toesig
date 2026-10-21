@@ -8,7 +8,7 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 }
 
-// The fade and slide between the Time screens and Settings.
+// The fade and slide between the Dashboard and Settings.
 export function screenTransition(node: Element) {
   return fly(node, { y: 8, duration: prefersReducedMotion() ? 0 : SCREEN_TRANSITION_MS });
 }
