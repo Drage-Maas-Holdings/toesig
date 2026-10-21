@@ -18,11 +18,18 @@ const SAST_OFFSET_S = 2 * 3600;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
-/** A Unix time in SAST on a 24-hour clock, as `14:05`, or with the date, as `20 October 2026 14:05`. */
-export function formatSast(unixSeconds: number, withDate = false): string {
-  const d = new Date((unixSeconds + SAST_OFFSET_S) * 1000);
-  const time = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
-  return withDate ? `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} ${time}` : time;
+const sastDate = (unixSeconds: number) => new Date((unixSeconds + SAST_OFFSET_S) * 1000);
+
+/** A Unix time in SAST on a 24-hour clock, as `14:05`. */
+export function sastTime(unixSeconds: number): string {
+  const d = sastDate(unixSeconds);
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
+/** A Unix time in SAST with its date, as `20 October 2026 14:05`. */
+export function sastDateTime(unixSeconds: number): string {
+  const d = sastDate(unixSeconds);
+  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()} ${sastTime(unixSeconds)}`;
 }
 
 /** A length of time as `3 min`, `1 h 12 min` or `1 d 3 h`, dropping the seconds. */

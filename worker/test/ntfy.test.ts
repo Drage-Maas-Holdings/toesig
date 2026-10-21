@@ -200,14 +200,22 @@ describe('when ntfy fails', () => {
     expect(w.pushes).toHaveLength(1);
   });
 
-  it('keeps the NTFY_URL secret out of the log', async () => {
+  it('replaces NTFY_URL and NTFY_TOKEN with [secret] in the logged network error', async () => {
     const w = world({ 'https://shop.test': 503 });
-    w.ntfy.answer = () => new Response('no', { status: 500 });
+    w.ntfy.answer = () => {
+      throw new TypeError(`fetch failed for ${NTFY} with token tk_secret`);
+    };
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const protectedEnv = { ...env, NTFY_TOKEN: 'tk_secret' } as Cloudflare.Env;
     await addMonitor({ url: 'https://shop.test' });
-    await runCron(T0);
-    await runCron(T0 + MIN);
-    expect(JSON.stringify(logged.mock.calls)).not.toContain(NTFY);
+    await runCron(T0, protectedEnv);
+    await runCron(T0 + MIN, protectedEnv);
+
+    const text = JSON.stringify(logged.mock.calls);
+    expect(w.pushes).toHaveLength(1);
+    expect(text).not.toContain(NTFY);
+    expect(text).not.toContain('tk_secret');
+    expect(text).toContain('[secret]');
   });
 
   it('sends the other monitors’ pushes when one fails', async () => {

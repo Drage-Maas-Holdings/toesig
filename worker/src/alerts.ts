@@ -1,5 +1,5 @@
 import type { CheckOutcome } from './checks';
-import { formatDuration, formatSast } from './format';
+import { formatDuration, sastDateTime } from './format';
 import { type Push, sendPush } from './ntfy';
 
 /** The push a check calls for, or null when its transition needs none. */
@@ -12,7 +12,7 @@ export function alertFor({ monitor, result, transition }: CheckOutcome): Push | 
       title: `${monitor.name} is down`,
       priority: 'high',
       tags: 'rotating_light',
-      body: [`URL: ${monitor.url}`, `Reason: ${result.reason}`, `First failed: ${formatSast(push.since, true)}`].join('\n'),
+      body: [`URL: ${monitor.url}`, `Reason: ${result.reason}`, `First failed: ${sastDateTime(push.since)}`].join('\n'),
     };
   }
   return {
