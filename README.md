@@ -53,7 +53,7 @@ Run every command in this section from `worker/`. You run them yourself, because
    npx wrangler d1 create toesig
    ```
 
-   Copy the `database_id` it prints into `wrangler.jsonc`, in place of the zeros. Commit the file. The id is not a secret.
+   Copy the `database_id` it prints into `wrangler.jsonc`, in place of the id that is there. Commit the file. The id is not a secret.
 
 3. Create the tables in the live database.
 

@@ -82,7 +82,7 @@ Each cron run:
    - A success at any other time sets `up` and resets the streak.
    - A failure adds to `fail_streak` and sets `first_fail_at` on the first one.
    - When the streak reaches 2 and the status is not already `down`, the status becomes `down` and a down push is sent. Later failures send nothing.
-5. Writes everything in one batch, then sends the pushes. A push that fails is logged and not retried, and the results are already stored.
+5. Writes everything in one batch, then sends the pushes. Each write applies only while the monitor still exists, is not paused and has the URL that was checked, because a check can take 10 seconds and the admin API may delete, pause or change the monitor meanwhile. A result that no longer applies is dropped with its push. A push that fails is logged and not retried, and the results are already stored.
 
 ### Pushes
 
@@ -94,14 +94,14 @@ Each cron run:
 
 ## Desktop app
 
-- Tauri 2, Svelte 5 runes, Vite, Tailwind 4, shadcn-svelte, `@lucide/svelte`, `tauri-plugin-store` and Geist from `@fontsource-variable/geist`, following Taskflow (`~/Code/taskflow`). The response-time chart uses `layerchart` with shadcn-svelte's chart wrapper, as Zaimu does.
+- Tauri 2, Svelte 5 runes, Vite, Tailwind 4, shadcn-svelte, `@lucide/svelte`, `tauri-plugin-store`, `tauri-plugin-opener` (opens a monitor's URL in the browser) and Geist from `@fontsource-variable/geist`, following Taskflow (`~/Code/taskflow`). The response-time chart uses `layerchart` with shadcn-svelte's chart wrapper, as Zaimu does.
 - Identity: `productName` "Toesig", identifier `com.petrusjohannesmaas.toesig`, Cargo package `toesig`. Never change the identifier, because the data folder follows it.
 - The app never runs checks. Every Worker call goes through one Rust command, `api(base_url, method, path, body)`. It adds the API key from the keyring and uses `reqwest` with a 10-second timeout. The key never reaches the webview.
 - `src-tauri/src/error.rs` turns failures into `{kind, message, field?}` with these kinds:
   - `no_key`: no API key is saved.
-  - `network`: the Worker could not be reached.
+  - `network`: the Worker could not be reached, did not answer within 10 seconds, or answered with a 5xx or another unexpected error status.
   - `rejected_key`: the Worker answered 401.
-  - `invalid`: a 400, 404 or 409, with the Worker's message and field.
+  - `invalid`: a 400, 404 or 409, with the Worker's message and field. Also a Worker URL that is not `http://` or `https://` (field `workerUrl`), and an answer that is not JSON, which means the URL is not a Toesig Worker.
   - `storage`: the keyring or the store failed.
 
   The frontend shows `message` as it comes.
@@ -141,6 +141,7 @@ Scenarios run a check by calling `http://127.0.0.1:8788/cdn-cgi/local/scheduled?
 - 20 October 2026. A monitor goes down after 2 failed checks in a row and recovers on the first success. Each transition sends one ntfy push.
 - 20 October 2026. ntfy.sh on a long random topic. The topic URL is a secret, because anyone who knows it can read the pushes.
 - 20 October 2026. The desktop app reaches the Worker only through the Rust `api` command, so the key stays in Rust and the webview needs no CSP or CORS exceptions for a user-chosen URL.
+- 21 October 2026 (#1). A check's writes are conditional on the monitor being unchanged since the run read it (still present, not paused, same URL). A delete, pause or URL change during a running check therefore leaves no orphan row, sends no push and keeps the `pending` reset.
 - 20 October 2026. Monitors stand alone. Projects, tokens and incidents from the planned design are not built, and a later issue links monitors to projects.
 
 ## Planned full design (not built)
