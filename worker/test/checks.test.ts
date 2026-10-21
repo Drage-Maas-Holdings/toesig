@@ -161,15 +161,13 @@ describe('a check', () => {
   });
 
   it('measures the response time around the fetch', async () => {
-    stubFetch(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 60));
-      return ok();
-    });
+    stubFetch(ok);
     const m = await addMonitor();
+    const now = vi.spyOn(Date, 'now');
+    now.mockReturnValueOnce(1_000_000).mockReturnValueOnce(1_000_250);
     await runCron(T0);
-    const row = await monitorRow(m.id);
-    expect(row?.last_ms).toBeGreaterThanOrEqual(50);
-    expect(row?.last_ms).toBeLessThan(5000);
+    now.mockRestore();
+    expect((await monitorRow(m.id))?.last_ms).toBe(250);
   });
 });
 
@@ -248,6 +246,54 @@ describe('storing results', () => {
     await runCron(T0);
     const body = await json(await call('GET', `/monitors/${m.id}`));
     expect(body).toMatchObject({ status: 'up', last_checked_at: S0, last_error: null });
+  });
+});
+
+describe('a monitor changed while its check runs', () => {
+  /** Serves the monitored site by running `during` first, as the admin API would meanwhile. ntfy calls are recorded. */
+  function slowSite(during: () => Promise<unknown>, respond: () => Response) {
+    const pushes: string[] = [];
+    stubFetch(async (url) => {
+      if (url === env.NTFY_URL) {
+        pushes.push(url);
+        return new Response('ok');
+      }
+      await during();
+      return respond();
+    });
+    return pushes;
+  }
+  const fails = () => new Response('x', { status: 503 });
+
+  it('leaves no check_hours row for a monitor deleted meanwhile', async () => {
+    const m = await addMonitor();
+    slowSite(() => call('DELETE', `/monitors/${m.id}`), ok);
+    await runCron(T0);
+    expect(await monitorRow(m.id)).toBeNull();
+    expect(await hourRows(m.id)).toEqual([]);
+  });
+
+  it('adds no beat and sends no push for a monitor paused meanwhile', async () => {
+    const m = await addMonitor();
+    await setColumns(m.id, { fail_streak: 1, first_fail_at: S0 - 60 });
+    const pushes = slowSite(() => call('PATCH', `/monitors/${m.id}`, { body: { paused: true } }), fails);
+    await runCron(T0);
+    expect(pushes).toEqual([]);
+    expect(await hourRows(m.id)).toEqual([]);
+    const detail = await json(await call('GET', `/monitors/${m.id}`));
+    expect(detail.beats_24h).toEqual([]);
+    expect(await monitorRow(m.id)).toMatchObject({ paused: 1, status: 'pending', fail_streak: 1 });
+  });
+
+  it('keeps pending and a zero streak for a monitor whose URL changed meanwhile', async () => {
+    const m = await addMonitor({ url: 'https://old.test' });
+    slowSite(() => call('PATCH', `/monitors/${m.id}`, { body: { url: 'https://new.test' } }), fails);
+    await runCron(T0);
+    expect(await monitorRow(m.id)).toMatchObject({ url: 'https://new.test', status: 'pending', fail_streak: 0, first_fail_at: null });
+    expect(await hourRows(m.id)).toEqual([]);
+    const detail = await json(await call('GET', `/monitors/${m.id}`));
+    expect(detail).toMatchObject({ status: 'pending' });
+    expect(detail.beats_24h).toEqual([]);
   });
 });
 

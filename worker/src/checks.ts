@@ -52,10 +52,12 @@ async function dueMonitors(db: D1Database, now: number): Promise<Monitor[]> {
   return results.map(toMonitor);
 }
 
-// One row per monitor per hour. A new hour inserts it, later checks in the hour add to it.
+// One row per monitor per hour. A new hour inserts it, later checks in the hour add to it. The row is
+// written only while the monitor still exists, is not paused and has the URL that was checked.
 const ADD_TO_HOUR = `
   INSERT INTO check_hours (monitor_id, hour, checks, up, timed, total_ms, beats)
-  VALUES (?1, ?2, 1, ?3, ?4, ?5, json_array(json(?6)))
+  SELECT ?1, ?2, 1, ?3, ?4, ?5, json_array(json(?6))
+  WHERE EXISTS (SELECT 1 FROM monitors WHERE id = ?1 AND paused = 0 AND url = ?7)
   ON CONFLICT (monitor_id, hour) DO UPDATE SET
     checks   = check_hours.checks + 1,
     up       = check_hours.up + excluded.up,
@@ -66,23 +68,23 @@ const ADD_TO_HOUR = `
 const UPDATE_MONITOR = `
   UPDATE monitors
   SET last_checked_at = ?1, last_ms = ?2, last_error = ?3, status = ?4, fail_streak = ?5, first_fail_at = ?6
-  WHERE id = ?7`;
+  WHERE id = ?7 AND paused = 0 AND url = ?8`;
 
 function writes(db: D1Database, { monitor, result, transition }: CheckOutcome, now: number): D1PreparedStatement[] {
   const hour = now - (now % HOUR_S);
   const second = now - hour;
   const beat = result.ok ? [second, 1, result.ms] : [second, 0, result.ms, result.reason];
   return [
-    db.prepare(ADD_TO_HOUR).bind(monitor.id, hour, result.ok ? 1 : 0, result.ms === null ? 0 : 1, result.ms ?? 0, JSON.stringify(beat)),
+    db.prepare(ADD_TO_HOUR).bind(monitor.id, hour, result.ok ? 1 : 0, result.ms === null ? 0 : 1, result.ms ?? 0, JSON.stringify(beat), monitor.url),
     db
       .prepare(UPDATE_MONITOR)
-      .bind(now, result.ms, result.reason, transition.status, transition.fail_streak, transition.first_fail_at, monitor.id),
+      .bind(now, result.ms, result.reason, transition.status, transition.fail_streak, transition.first_fail_at, monitor.id, monitor.url),
   ];
 }
 
 /**
  * Checks every due monitor at once and stores all the results in one batch. `now` is the cron's scheduled
- * time in Unix seconds. Returns each outcome so the caller can send the pushes the transitions call for.
+ * time in Unix seconds. Returns the outcomes that were stored, so the caller sends only their pushes.
  */
 export async function runChecks(db: D1Database, now: number): Promise<CheckOutcome[]> {
   const due = await dueMonitors(db, now);
@@ -94,8 +96,10 @@ export async function runChecks(db: D1Database, now: number): Promise<CheckOutco
       return { monitor, result, transition: nextState(monitor, result.ok, now) };
     }),
   );
-  await db.batch(outcomes.flatMap((outcome) => writes(db, outcome, now)));
-  return outcomes;
+  const results = await db.batch(outcomes.flatMap((outcome) => writes(db, outcome, now)));
+  // The monitor update is the second statement of each pair. It changes no row when the monitor was
+  // deleted, paused or given a new URL meanwhile, and then the result and its push are dropped.
+  return outcomes.filter((_, i) => results[2 * i + 1].meta.changes > 0);
 }
 
 /** Deletes the hour rows that ended more than 30 days before `now` (Unix seconds). */
