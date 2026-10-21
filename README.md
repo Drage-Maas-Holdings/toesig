@@ -35,7 +35,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 npm run test:e2e
 ```
 
-The end-to-end tests start a local Worker and a small server that stands in for the monitored sites and for ntfy. They need no Cloudflare login.
+The end-to-end tests start a local Worker from `worker/`, with the wrangler installed there, and a small server that stands in for the monitored sites and for ntfy. Run `npm install` in `worker/` first. The tests need no Cloudflare login.
 
 ## Deploy the Worker
 
