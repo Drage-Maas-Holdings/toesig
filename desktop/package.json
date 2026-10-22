@@ -12,7 +12,8 @@
     "test:e2e": "npm run build:e2e && GDK_BACKEND=x11 xvfb-run -a wdio run wdio.conf.ts",
     "build:e2e": "VITE_E2E=1 tauri build --debug --no-bundle --features wdio --config src-tauri/tauri.wdio.json",
     "tauri": "tauri",
-    "desktop:install": "scripts/install-desktop.sh"
+    "desktop:install": "scripts/install-desktop.sh",
+    "desktop:bundle": "scripts/bundle-desktop.sh"
   },
   "dependencies": {
     "@fontsource-variable/geist": "^5.3.0",
