@@ -23,6 +23,10 @@ A person runs the root steps, marked "Run by a person". An agent does releases, 
 
 The last five releases stay. A deploy and an upgrade never roll the database back.
 
+`releases/` and the binary are readable and executable by every account, because each app's
+deploy job runs `toesighouer deploy <app>` as that app's account. The database, backups and
+upgrade inbox stay private to `toesighouer` and `toesighouer-admin`.
+
 ## How do I tag a release?
 
 Bump `version` in `toesighouer/Cargo.toml`, commit it, then tag the commit and push the tag. No

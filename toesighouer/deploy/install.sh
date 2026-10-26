@@ -131,18 +131,18 @@ getent passwd caddy >/dev/null || die "install Caddy first, so the caddy account
 usermod -aG toesighouer caddy
 
 echo "Creating the folders"
-install -d -o toesighouer -g "$ADMIN_GROUP" -m 2770 \
-    "$ROOT" "$ROOT/releases" "$ROOT/data" "$ROOT/backups" "$ROOT/upgrade"
+install -d -o toesighouer -g "$ADMIN_GROUP" -m 0755 "$ROOT" "$ROOT/releases"
+install -d -o toesighouer -g "$ADMIN_GROUP" -m 2770 "$ROOT/data" "$ROOT/backups" "$ROOT/upgrade"
 install -d -o toesighouer -g toesighouer -m 0750 "$SPOOL"
 install -d -o root -g toesighouer -m 0750 "$ETC"
 
 echo "Unpacking $name into $ROOT/releases/$tag"
 release=$ROOT/releases/$tag
 rm -rf "$release"
-install -d -o toesighouer -g "$ADMIN_GROUP" -m 2770 "$release"
+install -d -o toesighouer -g "$ADMIN_GROUP" -m 0755 "$release"
 tar -xzf "$tarball" -C "$release"
 chown -R toesighouer:"$ADMIN_GROUP" "$release"
-chmod 0750 "$release/toesighouer"
+chmod 0755 "$release/toesighouer"
 ln -sfn "releases/$tag" "$ROOT/current"
 
 echo "Writing $ETC/env"

@@ -3,6 +3,7 @@
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use flate2::read::GzDecoder;
@@ -151,6 +152,10 @@ pub fn unpack(tarball: &Path, root: &Path, tag: &str) -> Result<PathBuf, Release
         Err(error) => return Err(ReleaseError::io(format!("remove {}", release.display()), error)),
     }
     fs::create_dir_all(&release).map_err(|error| ReleaseError::io(format!("create {}", release.display()), error))?;
+    // The deploy jobs run as each app's account and execute this binary, so every app account
+    // must be able to traverse the release folder. The database, backups and inbox stay private.
+    fs::set_permissions(&release, fs::Permissions::from_mode(0o755))
+        .map_err(|error| ReleaseError::io(format!("set the mode of {}", release.display()), error))?;
     let file = File::open(tarball).map_err(|error| ReleaseError::io(format!("open {}", tarball.display()), error))?;
     let mut archive = tar::Archive::new(GzDecoder::new(BufReader::new(file)));
     archive.unpack(&release).map_err(|error| {
