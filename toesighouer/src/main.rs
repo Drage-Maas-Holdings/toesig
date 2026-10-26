@@ -128,6 +128,13 @@ enum AppCommand {
     /// Write an app row as the toesighouer account, so no database file belongs to root
     #[command(hide = true)]
     StoreAdd(StoreAddArgs),
+    /// Delete an app row as the toesighouer account, so no database file belongs to root
+    #[command(hide = true)]
+    StoreRemove {
+        /// The app's name
+        #[arg(long)]
+        name: AppName,
+    },
 }
 
 /// What `app add` takes from the person who runs it.
@@ -267,7 +274,11 @@ async fn app(url: Option<String>, command: AppCommand) -> anyhow::Result<()> {
             println!("{token}");
         }
         AppCommand::Remove { name, paths } => {
-            let store = open(url).await?;
+            let store = AdminStore {
+                inner: open(url.clone()).await?,
+                database_url: url,
+                as_toesighouer: is_root(),
+            };
             admin::remove(&store, &paths, &name, Path::new(SYSTEMCTL)).await?;
         }
         AppCommand::List { json } => {
@@ -290,6 +301,7 @@ async fn app(url: Option<String>, command: AppCommand) -> anyhow::Result<()> {
                 }
             }
         }
+        AppCommand::StoreRemove { name } => open(url).await?.remove_app(&name).await?,
         AppCommand::StoreAdd(args) => {
             let store = open(url).await?;
             let mut hash = String::new();
@@ -330,9 +342,7 @@ async fn print_status(url: Option<String>, root: &Path, json: bool) -> anyhow::R
     Ok(())
 }
 
-/// Runs one deploy for `app`, with the repo token systemd passes in as a credential. A container
-/// whose systemd cannot mount the credential folder gets a root-made copy in the runtime folder
-/// instead, so the job reads that when `CREDENTIALS_DIRECTORY` is unset.
+/// Runs one deploy for `app`, with the repo token the template unit copies into the runtime folder.
 async fn run_deploy(app: &AppName) -> anyhow::Result<()> {
     let config = deploy_config(app)?;
     let token = read_github_token()?;
@@ -344,21 +354,12 @@ async fn run_deploy(app: &AppName) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The repo's read-only token: systemd's credential when it is there, otherwise the copy the
-/// drop-in's `ExecStartPre=+` makes in the unit's runtime folder.
+/// The repo's read-only token, from the copy the template unit's `ExecStartPre=+` makes in the
+/// unit's runtime folder.
 fn read_github_token() -> anyhow::Result<String> {
-    let credential = std::env::var("CREDENTIALS_DIRECTORY")
-        .ok()
-        .map(|directory| Path::new(&directory).join("github-token"))
-        .filter(|file| file.exists());
-    let file = match credential {
-        Some(file) => file,
-        None => {
-            let runtime = std::env::var("RUNTIME_DIRECTORY")
-                .context("set RUNTIME_DIRECTORY, which systemd sets from RuntimeDirectory=")?;
-            Path::new(&runtime).join("github-token")
-        }
-    };
+    let runtime = std::env::var("RUNTIME_DIRECTORY")
+        .context("set RUNTIME_DIRECTORY, which systemd sets from RuntimeDirectory=")?;
+    let file = Path::new(&runtime).join("github-token");
     std::fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))
 }
 
@@ -387,14 +388,30 @@ fn deploy_config(app: &AppName) -> anyhow::Result<deploy::Config> {
     })
 }
 
-/// The store `app add` writes through. As root the row write runs as `toesighouer`, through
-/// this binary's hidden `app store-add`, so the database and its WAL files never belong to
-/// root.
+/// The store `app add` and `app remove` write through. As root each row write runs as
+/// `toesighouer`, through this binary's hidden `app store-add` and `app store-remove`, so root
+/// never opens the database to write and its WAL files never belong to root.
 #[derive(Clone)]
 struct AdminStore {
     inner: AppStore,
     database_url: Option<String>,
     as_toesighouer: bool,
+}
+
+impl AdminStore {
+    /// `runuser -u toesighouer -- <this binary> app <subcommand> [--database-url URL]`, ready
+    /// for the subcommand's own flags.
+    fn runuser(&self, exe: &Path, subcommand: &str) -> std::process::Command {
+        let mut command = std::process::Command::new("runuser");
+        command
+            .args(["-u", SERVICE_ACCOUNT, "--"])
+            .arg(exe)
+            .args(["app", subcommand]);
+        if let Some(url) = &self.database_url {
+            command.arg("--database-url").arg(url);
+        }
+        command
+    }
 }
 
 impl Store for AdminStore {
@@ -407,14 +424,7 @@ impl Store for AdminStore {
             .root
             .to_str()
             .ok_or_else(|| StoreError::Backend("the app's root path is not UTF-8".to_owned()))?;
-        let mut command = std::process::Command::new("runuser");
-        command
-            .args(["-u", "toesighouer", "--"])
-            .arg(exe)
-            .args(["app", "store-add"]);
-        if let Some(url) = &self.database_url {
-            command.arg("--database-url").arg(url);
-        }
+        let mut command = self.runuser(&exe, "store-add");
         command.args([
             "--name",
             app.name.as_str(),
@@ -455,7 +465,21 @@ impl Store for AdminStore {
     }
 
     async fn remove_app(&self, name: &AppName) -> Result<(), StoreError> {
-        self.inner.remove_app(name).await
+        if !self.as_toesighouer {
+            return self.inner.remove_app(name).await;
+        }
+        let exe = std::env::current_exe().map_err(store_error)?;
+        let status = self
+            .runuser(&exe, "store-remove")
+            .args(["--name", name.as_str()])
+            .stdout(Stdio::null())
+            .status()
+            .map_err(store_error)?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(StoreError::Backend(format!("app store-remove failed: {status}")))
+        }
     }
 
     async fn token_hashes(&self) -> Result<Vec<(AppName, TokenHash)>, StoreError> {

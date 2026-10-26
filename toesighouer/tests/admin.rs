@@ -107,8 +107,10 @@ async fn add_writes_everything_the_deploy_needs() {
     assert!(drop_in.contains("Environment=TOESIGHOUER_STACK=api"));
     assert!(drop_in.contains("Environment=TOESIGHOUER_ROOT=/srv/demo"));
     assert!(drop_in.contains("Environment=TOESIGHOUER_UNIT=demo.service"));
-    let credential = paths.etc.join("demo/github-token");
-    assert!(drop_in.contains(&format!("LoadCredential=github-token:{}", credential.display())));
+    assert!(
+        !drop_in.contains("LoadCredential="),
+        "the template unit carries the one copy of the credential line"
+    );
 
     let token_file = paths.etc.join("demo/github-token");
     assert_eq!(std::fs::read_to_string(&token_file).unwrap(), "ghp_test");
@@ -154,4 +156,50 @@ async fn remove_undoes_add() {
         log.ends_with("disable --now toesighouer-deploy@demo.path\ndaemon-reload\n"),
         "log: {log}"
     );
+}
+
+#[tokio::test]
+async fn add_refuses_unsafe_settings() {
+    let unsafe_settings = [
+        ("owner/name\nUser=root", "demo.service", "/srv/demo"),
+        ("owner/name", "demo service", "/srv/demo"),
+        ("owner/name", "demo.service", "srv/demo"),
+        ("owner/name", "demo.service", "/srv/%i"),
+    ];
+    for (repo, unit, root) in unsafe_settings {
+        let dir = tempfile::tempdir().unwrap();
+        let systemctl = stand_in_systemctl(dir.path());
+        let paths = temporary_paths(dir.path());
+        let mut app = demo_app();
+        app.repo = repo.to_owned();
+        app.unit = unit.to_owned();
+        app.root = PathBuf::from(root);
+        let store = MemoryStore::default();
+
+        let result = admin::add(
+            &store,
+            &paths,
+            &app,
+            &github_token_file(dir.path()),
+            &systemctl,
+            &current_user(),
+        )
+        .await;
+
+        let error = result.expect_err(&format!("{repo:?} {unit:?} {root:?} must be refused"));
+        assert!(
+            error.next_step().starts_with("fix --"),
+            "next step: {}",
+            error.next_step()
+        );
+        assert!(
+            !paths.spool.join("demo").exists(),
+            "no spool folder for {repo:?} {unit:?} {root:?}"
+        );
+        assert!(
+            !paths.etc.join("demo").exists(),
+            "no token file for {repo:?} {unit:?} {root:?}"
+        );
+        assert!(!paths.systemd.exists(), "no drop-in for {repo:?} {unit:?} {root:?}");
+    }
 }

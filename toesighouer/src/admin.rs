@@ -37,6 +37,8 @@ pub enum AdminError {
     NotRegistered(String),
     #[error("the account {0} does not exist")]
     UnknownAccount(String),
+    #[error("{0}")]
+    Invalid(InvalidSetting),
     #[error("cannot create a deploy token: {0}")]
     Token(String),
     #[error("the GitHub token file {0} is empty")]
@@ -70,6 +72,7 @@ impl AdminError {
             AdminError::UnknownAccount(_) => {
                 "create the account first, then run `toesighouer app add` again".to_owned()
             }
+            AdminError::Invalid(setting) => format!("fix {} and run the command again", setting.flag()),
             AdminError::Token(_) => "run the command again".to_owned(),
             AdminError::EmptyTokenFile(_) => {
                 "put the repo's read-only GitHub token in the file and run the command again".to_owned()
@@ -81,6 +84,78 @@ impl AdminError {
             AdminError::Store(_) => "check that the database is reachable, then run the command again".to_owned(),
         }
     }
+}
+
+/// A setting that would put more than one value, or a different directive, into the drop-in.
+#[derive(Debug)]
+pub enum InvalidSetting {
+    Repo(String),
+    Unit(String),
+    Root(String),
+}
+
+impl InvalidSetting {
+    fn flag(&self) -> &'static str {
+        match self {
+            InvalidSetting::Repo(_) => "--repo",
+            InvalidSetting::Unit(_) => "--unit",
+            InvalidSetting::Root(_) => "--root",
+        }
+    }
+}
+
+impl std::fmt::Display for InvalidSetting {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            InvalidSetting::Repo(value) => write!(
+                formatter,
+                "the repo {value:?} is not owner/name made of letters, digits, `-`, `_` and `.`"
+            ),
+            InvalidSetting::Unit(value) => write!(
+                formatter,
+                "the unit {value:?} is not a systemd unit name ending in .service"
+            ),
+            InvalidSetting::Root(value) => write!(
+                formatter,
+                "the root {value:?} is not an absolute path without spaces or `%`"
+            ),
+        }
+    }
+}
+
+/// Refuses a repo, unit or root that the drop-in would read as more than one value.
+fn validate(app: &App) -> Result<(), AdminError> {
+    let name_part = |part: &str| {
+        !part.is_empty()
+            && part
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.'))
+    };
+    let repo_ok = app
+        .repo
+        .split_once('/')
+        .is_some_and(|(owner, name)| name_part(owner) && name_part(name));
+    if !repo_ok {
+        return Err(AdminError::Invalid(InvalidSetting::Repo(app.repo.clone())));
+    }
+    let unit_ok = app.unit.len() > ".service".len()
+        && app.unit.ends_with(".service")
+        && app
+            .unit
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.' | '@' | ':'));
+    if !unit_ok {
+        return Err(AdminError::Invalid(InvalidSetting::Unit(app.unit.clone())));
+    }
+    let root = app.root.to_string_lossy();
+    let root_ok = app.root.is_absolute()
+        && !root
+            .chars()
+            .any(|character| character.is_whitespace() || character == '%');
+    if !root_ok {
+        return Err(AdminError::Invalid(InvalidSetting::Root(root.into_owned())));
+    }
+    Ok(())
 }
 
 /// Registers `app`, writes everything its deploy job needs and starts its path unit, then
@@ -95,6 +170,7 @@ pub async fn add<S: Store>(
     systemctl: &Path,
     service_account: &str,
 ) -> Result<String, AdminError> {
+    validate(app)?;
     if registered(store, &app.name).await? {
         return Err(AdminError::Duplicate(app.name.as_str().to_owned()));
     }
@@ -200,7 +276,6 @@ fn write_private(path: &Path, contents: &str) -> Result<(), AdminError> {
 
 /// The per-app drop-in: the account the deploy runs as and the settings it reads.
 fn drop_in_text(paths: &Paths, app: &App) -> String {
-    let credential = paths.etc.join(app.name.as_str()).join("github-token");
     format!(
         "[Service]\n\
          User={account}\n\
@@ -209,9 +284,7 @@ fn drop_in_text(paths: &Paths, app: &App) -> String {
          Environment=TOESIGHOUER_STACK={stack}\n\
          Environment=TOESIGHOUER_ROOT={root}\n\
          Environment=TOESIGHOUER_UNIT={unit}\n\
-         Environment=TOESIGHOUER_SPOOL={spool}\n\
-         LoadCredential=github-token:{credential}\n\
-         ExecStartPre=+/usr/bin/install -m 0400 -o {account} {credential} %t/toesighouer-deploy/%i/github-token\n",
+         Environment=TOESIGHOUER_SPOOL={spool}\n",
         account = app.account,
         name = app.name.as_str(),
         repo = app.repo,
@@ -219,7 +292,6 @@ fn drop_in_text(paths: &Paths, app: &App) -> String {
         root = app.root.display(),
         unit = app.unit,
         spool = paths.spool.display(),
-        credential = credential.display(),
     )
 }
 
