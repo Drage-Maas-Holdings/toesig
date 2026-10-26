@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "enables the default permissions. The app has no Quit control, so it grants no exit permission; the one an end-to-end restart needs is in wdio.json.",
+  "windows": [
+    "main"
+  ],
+  "permissions": [
+    "core:default",
+    "store:default",
+    "opener:allow-open-url"
+  ]
+}
