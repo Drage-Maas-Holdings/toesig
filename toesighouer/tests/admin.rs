@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use toesighouer::admin::{self, Paths};
 use toesighouer::store::memory::MemoryStore;
-use toesighouer::store::{App, AppName, Stack, Store};
+use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, UnitName};
 
 /// The account the test process runs as, which is the account `add` gives the spool folder to.
 fn current_user() -> String {
@@ -46,11 +46,11 @@ fn temporary_paths(dir: &Path) -> Paths {
 fn demo_app() -> App {
     App {
         name: AppName::parse("demo").unwrap(),
-        repo: "Drage-Maas-Holdings/demo".to_owned(),
+        repo: RepoSlug::parse("Drage-Maas-Holdings/demo").unwrap(),
         account: current_user(),
         stack: Stack::Api,
-        root: PathBuf::from("/srv/demo"),
-        unit: "demo.service".to_owned(),
+        root: AppRoot::parse("/srv/demo").unwrap(),
+        unit: UnitName::parse("demo.service").unwrap(),
     }
 }
 
@@ -102,6 +102,7 @@ async fn add_writes_everything_the_deploy_needs() {
     let drop_in = paths.systemd.join("toesighouer-deploy@demo.service.d/app.conf");
     let drop_in = std::fs::read_to_string(drop_in).unwrap();
     assert!(drop_in.contains(&format!("User={}", current_user())));
+    assert!(drop_in.contains(&format!("Environment=TOESIGHOUER_ACCOUNT={}", current_user())));
     assert!(drop_in.contains("Environment=TOESIGHOUER_APP=demo"));
     assert!(drop_in.contains("Environment=TOESIGHOUER_REPO=Drage-Maas-Holdings/demo"));
     assert!(drop_in.contains("Environment=TOESIGHOUER_STACK=api"));
@@ -158,48 +159,16 @@ async fn remove_undoes_add() {
     );
 }
 
-#[tokio::test]
-async fn add_refuses_unsafe_settings() {
-    let unsafe_settings = [
-        ("owner/name\nUser=root", "demo.service", "/srv/demo"),
-        ("owner/name", "demo service", "/srv/demo"),
-        ("owner/name", "demo.service", "srv/demo"),
-        ("owner/name", "demo.service", "/srv/%i"),
-    ];
-    for (repo, unit, root) in unsafe_settings {
-        let dir = tempfile::tempdir().unwrap();
-        let systemctl = stand_in_systemctl(dir.path());
-        let paths = temporary_paths(dir.path());
-        let mut app = demo_app();
-        app.repo = repo.to_owned();
-        app.unit = unit.to_owned();
-        app.root = PathBuf::from(root);
-        let store = MemoryStore::default();
+#[test]
+fn unsafe_app_settings_do_not_parse() {
+    assert!(RepoSlug::parse("owner/name\nUser=root").is_err());
+    assert!(RepoSlug::parse("../name").is_err());
+    assert!(UnitName::parse("demo service").is_err());
+    assert!(AppRoot::parse("srv/demo").is_err());
+    assert!(AppRoot::parse("/srv/%i").is_err());
+    assert!(AppRoot::parse("/srv/\"demo").is_err());
 
-        let result = admin::add(
-            &store,
-            &paths,
-            &app,
-            &github_token_file(dir.path()),
-            &systemctl,
-            &current_user(),
-        )
-        .await;
-
-        let error = result.expect_err(&format!("{repo:?} {unit:?} {root:?} must be refused"));
-        assert!(
-            error.next_step().starts_with("fix --"),
-            "next step: {}",
-            error.next_step()
-        );
-        assert!(
-            !paths.spool.join("demo").exists(),
-            "no spool folder for {repo:?} {unit:?} {root:?}"
-        );
-        assert!(
-            !paths.etc.join("demo").exists(),
-            "no token file for {repo:?} {unit:?} {root:?}"
-        );
-        assert!(!paths.systemd.exists(), "no drop-in for {repo:?} {unit:?} {root:?}");
-    }
+    assert!(RepoSlug::parse("Drage-Maas-Holdings/toesig-mock-app").is_ok());
+    assert!(UnitName::parse("toesig-mock-app.service").is_ok());
+    assert!(AppRoot::parse("/srv/toesig-mock-app").is_ok());
 }

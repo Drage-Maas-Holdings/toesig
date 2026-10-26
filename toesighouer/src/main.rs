@@ -18,7 +18,7 @@ use toesighouer::auth;
 use toesighouer::deploy;
 use toesighouer::github;
 use toesighouer::status;
-use toesighouer::store::{App, AppName, Stack, Store, StoreError, TokenHash};
+use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, StoreError, TokenHash, UnitName};
 use toesighouer::upgrade;
 
 /// The program that manages systemd units, and the stand-in a test puts in its place.
@@ -125,6 +125,13 @@ enum AppCommand {
         #[arg(long)]
         json: bool,
     },
+    /// List the apps as the toesighouer account, so root never opens the database
+    #[command(hide = true)]
+    StoreList {
+        /// Print the apps as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// Write an app row as the toesighouer account, so no database file belongs to root
     #[command(hide = true)]
     StoreAdd(StoreAddArgs),
@@ -157,7 +164,7 @@ struct AppFields {
     name: AppName,
     /// The GitHub repo, such as Drage-Maas-Holdings/demo
     #[arg(long)]
-    repo: String,
+    repo: RepoSlug,
     /// The Linux account the app's deploy job runs as
     #[arg(long)]
     account: String,
@@ -166,10 +173,10 @@ struct AppFields {
     stack: Stack,
     /// The app's root folder on this server
     #[arg(long)]
-    root: PathBuf,
+    root: AppRoot,
     /// The systemd unit a deploy restarts
     #[arg(long)]
-    unit: String,
+    unit: UnitName,
 }
 
 impl AppFields {
@@ -253,17 +260,32 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The `app` subcommands.
+/// The `app` subcommands. As root every store call runs as `toesighouer` through `runuser`, so
+/// root never opens the database and no `-wal` or `-shm` file ever belongs to root. The hidden
+/// `store-*` subcommands are the other half of that: they run as `toesighouer` and open it.
 async fn app(url: Option<String>, command: AppCommand) -> anyhow::Result<()> {
     match command {
+        AppCommand::StoreAdd(args) => {
+            let store = open(url).await?;
+            let mut hash = String::new();
+            std::io::stdin().read_to_string(&mut hash)?;
+            let hash = auth::parse_hash(hash.trim()).map_err(anyhow::Error::msg)?;
+            store.add_app(&args.fields.app(), hash).await?;
+        }
+        AppCommand::StoreRemove { name } => open(url).await?.remove_app(&name).await?,
+        AppCommand::StoreList { json } => print_apps(&open(url).await?.list_apps().await?, json)?,
+        command if is_root() => run_app_command(&RootStore { database_url: url }, command).await?,
+        command => run_app_command(&open(url).await?, command).await?,
+    }
+    Ok(())
+}
+
+/// `app add`, `app remove` and `app list` against whichever store `app` chose.
+async fn run_app_command<S: Store>(store: &S, command: AppCommand) -> anyhow::Result<()> {
+    match command {
         AppCommand::Add(args) => {
-            let store = AdminStore {
-                inner: open(url.clone()).await?,
-                database_url: url,
-                as_toesighouer: is_root(),
-            };
             let token = admin::add(
-                &store,
+                store,
                 &args.paths,
                 &args.fields.app(),
                 &args.github_token_file,
@@ -274,40 +296,32 @@ async fn app(url: Option<String>, command: AppCommand) -> anyhow::Result<()> {
             println!("{token}");
         }
         AppCommand::Remove { name, paths } => {
-            let store = AdminStore {
-                inner: open(url.clone()).await?,
-                database_url: url,
-                as_toesighouer: is_root(),
-            };
-            admin::remove(&store, &paths, &name, Path::new(SYSTEMCTL)).await?;
+            admin::remove(store, &paths, &name, Path::new(SYSTEMCTL)).await?;
         }
-        AppCommand::List { json } => {
-            let store = open(url).await?;
-            let apps = store.list_apps().await?;
-            if json {
-                println!("{}", serde_json::to_string_pretty(&apps)?);
-            } else {
-                println!("NAME\tSTACK\tACCOUNT\tROOT\tUNIT\tREPO");
-                for app in &apps {
-                    println!(
-                        "{}\t{}\t{}\t{}\t{}\t{}",
-                        app.name.as_str(),
-                        app.stack.as_str(),
-                        app.account,
-                        app.root.display(),
-                        app.unit,
-                        app.repo
-                    );
-                }
-            }
+        AppCommand::List { json } => print_apps(&store.list_apps().await?, json)?,
+        AppCommand::StoreAdd(_) | AppCommand::StoreRemove { .. } | AppCommand::StoreList { .. } => {
+            anyhow::bail!("the store subcommands run as {SERVICE_ACCOUNT}, not through a store")
         }
-        AppCommand::StoreRemove { name } => open(url).await?.remove_app(&name).await?,
-        AppCommand::StoreAdd(args) => {
-            let store = open(url).await?;
-            let mut hash = String::new();
-            std::io::stdin().read_to_string(&mut hash)?;
-            let hash = auth::parse_hash(hash.trim()).map_err(anyhow::Error::msg)?;
-            store.add_app(&args.fields.app(), hash).await?;
+    }
+    Ok(())
+}
+
+/// Prints `apps` as JSON or as a table.
+fn print_apps(apps: &[App], json: bool) -> anyhow::Result<()> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(apps)?);
+    } else {
+        println!("NAME\tSTACK\tACCOUNT\tROOT\tUNIT\tREPO");
+        for app in apps {
+            println!(
+                "{}\t{}\t{}\t{}\t{}\t{}",
+                app.name.as_str(),
+                app.stack.as_str(),
+                app.account,
+                app.root.as_str(),
+                app.unit.as_str(),
+                app.repo.as_str()
+            );
         }
     }
     Ok(())
@@ -388,20 +402,21 @@ fn deploy_config(app: &AppName) -> anyhow::Result<deploy::Config> {
     })
 }
 
-/// The store `app add` and `app remove` write through. As root each row write runs as
-/// `toesighouer`, through this binary's hidden `app store-add` and `app store-remove`, so root
-/// never opens the database to write and its WAL files never belong to root.
+/// The store `app add`, `app remove` and `app list` use as root. It holds no database
+/// connection. Each call runs this binary's hidden `app store-*` subcommand as `toesighouer`.
 #[derive(Clone)]
-struct AdminStore {
-    inner: AppStore,
+struct RootStore {
     database_url: Option<String>,
-    as_toesighouer: bool,
 }
 
-impl AdminStore {
-    /// `runuser -u toesighouer -- <this binary> app <subcommand> [--database-url URL]`, ready
-    /// for the subcommand's own flags.
-    fn runuser(&self, exe: &Path, subcommand: &str) -> std::process::Command {
+impl RootStore {
+    /// Runs `runuser -u toesighouer -- <this binary> app <subcommand> [--database-url URL] <args>`
+    /// with `stdin` on its standard input, and returns what it printed. A failing exit status is
+    /// the one error every call shares.
+    fn run(&self, subcommand: &str, args: &[&str], stdin: Option<&[u8]>) -> Result<Vec<u8>, StoreError> {
+        use std::io::Write;
+
+        let exe = std::env::current_exe().map_err(store_error)?;
         let mut command = std::process::Command::new("runuser");
         command
             .args(["-u", SERVICE_ACCOUNT, "--"])
@@ -410,80 +425,67 @@ impl AdminStore {
         if let Some(url) = &self.database_url {
             command.arg("--database-url").arg(url);
         }
-        command
+        let mut child = command
+            .args(args)
+            .stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .spawn()
+            .map_err(store_error)?;
+        if let Some(bytes) = stdin {
+            let pipe = child
+                .stdin
+                .as_mut()
+                .ok_or_else(|| StoreError::Backend(format!("cannot write to app {subcommand}")))?;
+            pipe.write_all(bytes).map_err(store_error)?;
+        }
+        let output = child.wait_with_output().map_err(store_error)?;
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(StoreError::Backend(format!(
+                "app {subcommand} failed: {}",
+                output.status
+            )))
+        }
     }
 }
 
-impl Store for AdminStore {
+impl Store for RootStore {
     async fn add_app(&self, app: &App, token: TokenHash) -> Result<(), StoreError> {
-        if !self.as_toesighouer {
-            return self.inner.add_app(app, token).await;
-        }
-        let exe = std::env::current_exe().map_err(store_error)?;
-        let root = app
-            .root
-            .to_str()
-            .ok_or_else(|| StoreError::Backend("the app's root path is not UTF-8".to_owned()))?;
-        let mut command = self.runuser(&exe, "store-add");
-        command.args([
-            "--name",
-            app.name.as_str(),
-            "--repo",
-            &app.repo,
-            "--account",
-            &app.account,
-            "--stack",
-            app.stack.as_str(),
-            "--root",
-            root,
-            "--unit",
-            &app.unit,
-        ]);
-        let mut child = command
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .map_err(store_error)?;
-        {
-            use std::io::Write;
-            let stdin = child
-                .stdin
-                .as_mut()
-                .ok_or_else(|| StoreError::Backend("cannot write to app store-add".to_owned()))?;
-            stdin.write_all(auth::hash_hex(token).as_bytes()).map_err(store_error)?;
-        }
-        let status = child.wait().map_err(store_error)?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(StoreError::Backend(format!("app store-add failed: {status}")))
-        }
+        self.run(
+            "store-add",
+            &[
+                "--name",
+                app.name.as_str(),
+                "--repo",
+                app.repo.as_str(),
+                "--account",
+                &app.account,
+                "--stack",
+                app.stack.as_str(),
+                "--root",
+                app.root.as_str(),
+                "--unit",
+                app.unit.as_str(),
+            ],
+            Some(auth::hash_hex(token).as_bytes()),
+        )
+        .map(|_| ())
     }
 
     async fn list_apps(&self) -> Result<Vec<App>, StoreError> {
-        self.inner.list_apps().await
+        let output = self.run("store-list", &["--json"], None)?;
+        serde_json::from_slice(&output).map_err(|error| StoreError::Backend(error.to_string()))
     }
 
     async fn remove_app(&self, name: &AppName) -> Result<(), StoreError> {
-        if !self.as_toesighouer {
-            return self.inner.remove_app(name).await;
-        }
-        let exe = std::env::current_exe().map_err(store_error)?;
-        let status = self
-            .runuser(&exe, "store-remove")
-            .args(["--name", name.as_str()])
-            .stdout(Stdio::null())
-            .status()
-            .map_err(store_error)?;
-        if status.success() {
-            Ok(())
-        } else {
-            Err(StoreError::Backend(format!("app store-remove failed: {status}")))
-        }
+        self.run("store-remove", &["--name", name.as_str()], None).map(|_| ())
     }
 
     async fn token_hashes(&self) -> Result<Vec<(AppName, TokenHash)>, StoreError> {
-        self.inner.token_hashes().await
+        Err(StoreError::Backend(format!(
+            "token hashes are read only by the {SERVICE_ACCOUNT} account"
+        )))
     }
 }
 

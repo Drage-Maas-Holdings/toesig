@@ -5,6 +5,6 @@ Description=Deploy %i
 Type=oneshot
 RuntimeDirectory=toesighouer-deploy/%i
 RuntimeDirectoryMode=0700
-ExecStartPre=+/usr/bin/install -m 0400 -o %u /etc/toesighouer/%i/github-token %t/toesighouer-deploy/%i/github-token
+ExecStartPre=+/bin/sh -c 'install -m 0400 -o "$TOESIGHOUER_ACCOUNT" /etc/toesighouer/%i/github-token "$RUNTIME_DIRECTORY/github-token"'
 ExecStart=/srv/toesighouer/current/toesighouer deploy %i
 ExecStartPost=+/bin/sh -c 'if test -e "$RUNTIME_DIRECTORY/switched"; then systemctl restart "$TOESIGHOUER_UNIT"; fi'

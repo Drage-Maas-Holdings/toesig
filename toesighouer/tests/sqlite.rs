@@ -2,11 +2,9 @@
 #![cfg(feature = "sqlite")]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::PathBuf;
-
 use toesighouer::auth;
 use toesighouer::store::sqlite::SqliteStore;
-use toesighouer::store::{App, AppName, Stack, Store};
+use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, UnitName};
 
 async fn open(dir: &std::path::Path, file: &str) -> SqliteStore {
     let url = format!("sqlite:{}?mode=rwc", dir.join(file).display());
@@ -18,11 +16,11 @@ async fn open(dir: &std::path::Path, file: &str) -> SqliteStore {
 fn app(name: &str) -> App {
     App {
         name: AppName::parse(name).unwrap(),
-        repo: format!("Drage-Maas-Holdings/{name}"),
+        repo: RepoSlug::parse(&format!("Drage-Maas-Holdings/{name}")).unwrap(),
         account: name.to_owned(),
         stack: Stack::Api,
-        root: PathBuf::from(format!("/srv/{name}")),
-        unit: format!("{name}.service"),
+        root: AppRoot::parse(&format!("/srv/{name}")).unwrap(),
+        unit: UnitName::parse(&format!("{name}.service")).unwrap(),
     }
 }
 
@@ -66,7 +64,7 @@ async fn a_write_transaction_takes_the_lock_at_the_start() {
     let mut tx = store.begin_write().await.unwrap();
     sqlx::query(
         "INSERT INTO apps (name, repo, account, stack, root, unit, token_hash)
-         VALUES ('in-a-transaction', 'r', 'a', 'api', '/srv/in-a-transaction', 'in-a-transaction.service', ?)",
+         VALUES ('in-a-transaction', 'o/r', 'a', 'api', '/srv/in-a-transaction', 'in-a-transaction.service', ?)",
     )
     .bind(&[0u8; 32][..])
     .execute(&mut *tx)

@@ -1,23 +1,21 @@
 //! The command line, run as the real binary against a temporary SQLite file.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::PathBuf;
-
 use assert_cmd::Command;
 
 use toesighouer::auth;
 use toesighouer::store::sqlite::SqliteStore;
-use toesighouer::store::{App, AppName, Stack, Store};
+use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, UnitName};
 
 /// An app called `demo`, with the fields a test needs.
 fn demo() -> App {
     App {
         name: AppName::parse("demo").unwrap(),
-        repo: "Drage-Maas-Holdings/demo".to_owned(),
+        repo: RepoSlug::parse("Drage-Maas-Holdings/demo").unwrap(),
         account: "demo".to_owned(),
         stack: Stack::Api,
-        root: PathBuf::from("/srv/demo"),
-        unit: "demo.service".to_owned(),
+        root: AppRoot::parse("/srv/demo").unwrap(),
+        unit: UnitName::parse("demo.service").unwrap(),
     }
 }
 

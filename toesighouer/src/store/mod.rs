@@ -3,7 +3,7 @@
 //! `tests/store_contract.rs`.
 
 use std::future::Future;
-use std::path::PathBuf;
+use std::path::Path;
 use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
@@ -17,11 +17,11 @@ pub mod sqlite;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct App {
     pub name: AppName,
-    pub repo: String,
+    pub repo: RepoSlug,
     pub account: String,
     pub stack: Stack,
-    pub root: PathBuf,
-    pub unit: String,
+    pub root: AppRoot,
+    pub unit: UnitName,
 }
 
 /// An app name that passed validation: lowercase letters, digits, `-` and `_`, starting with
@@ -58,6 +58,115 @@ impl AppName {
 }
 
 impl FromStr for AppName {
+    type Err = String;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        Self::parse(raw)
+    }
+}
+
+/// A GitHub repo as `owner/name`. Each part is letters, digits, `-`, `_` and `.`, and is not
+/// `.` or `..`, so the value is one setting and never a path that leaves its folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RepoSlug(String);
+
+impl RepoSlug {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let part_ok = |part: &str| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && part
+                    .chars()
+                    .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.'))
+        };
+        match raw.split_once('/') {
+            Some((owner, name)) if part_ok(owner) && part_ok(name) => Ok(Self(raw.to_owned())),
+            _ => Err(format!(
+                "the repo {raw:?} is not owner/name made of letters, digits, `-`, `_` and `.`"
+            )),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for RepoSlug {
+    type Err = String;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        Self::parse(raw)
+    }
+}
+
+/// A systemd service unit name: letters, digits, `-`, `_`, `.`, `@` and `:`, ending in `.service`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct UnitName(String);
+
+impl UnitName {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let ok = raw.len() > ".service".len()
+            && raw.ends_with(".service")
+            && raw
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.' | '@' | ':'));
+        if ok {
+            Ok(Self(raw.to_owned()))
+        } else {
+            Err(format!(
+                "the unit {raw:?} is not a systemd unit name ending in .service"
+            ))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for UnitName {
+    type Err = String;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        Self::parse(raw)
+    }
+}
+
+/// An app's root folder: an absolute path with no whitespace, `%`, `"` or `\\`, so a drop-in
+/// line holds it as one value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct AppRoot(String);
+
+impl AppRoot {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let ok = raw.starts_with('/')
+            && !raw
+                .chars()
+                .any(|character| character.is_whitespace() || matches!(character, '%' | '"' | '\\'));
+        if ok {
+            Ok(Self(raw.to_owned()))
+        } else {
+            Err(format!(
+                "the root {raw:?} is not an absolute path without whitespace, `%`, `\"` or `\\`"
+            ))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn as_path(&self) -> &Path {
+        Path::new(&self.0)
+    }
+}
+
+impl FromStr for AppRoot {
     type Err = String;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {

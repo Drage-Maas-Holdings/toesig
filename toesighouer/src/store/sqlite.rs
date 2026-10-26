@@ -9,7 +9,7 @@ use std::time::Duration;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{Sqlite, Transaction};
 
-use super::{App, AppName, Stack, Store, StoreError, TokenHash};
+use super::{App, AppName, AppRoot, RepoSlug, Stack, Store, StoreError, TokenHash, UnitName};
 
 #[derive(Clone)]
 pub struct SqliteStore {
@@ -51,11 +51,11 @@ impl TryFrom<AppRow> for App {
     fn try_from(row: AppRow) -> Result<Self, Self::Error> {
         Ok(Self {
             name: AppName::parse(&row.name).map_err(StoreError::Backend)?,
-            repo: row.repo,
+            repo: RepoSlug::parse(&row.repo).map_err(StoreError::Backend)?,
             account: row.account,
             stack: Stack::from_str(&row.stack).map_err(StoreError::Backend)?,
-            root: PathBuf::from(row.root),
-            unit: row.unit,
+            root: AppRoot::parse(&row.root).map_err(StoreError::Backend)?,
+            unit: UnitName::parse(&row.unit).map_err(StoreError::Backend)?,
         })
     }
 }
@@ -132,20 +132,18 @@ impl SqliteStore {
 impl Store for SqliteStore {
     async fn add_app(&self, app: &App, token: TokenHash) -> Result<(), StoreError> {
         let name = app.name.as_str();
-        let root = app
-            .root
-            .to_str()
-            .ok_or_else(|| StoreError::Backend("the app's root path is not UTF-8".to_owned()))?;
+        let root = app.root.as_str();
+        let (repo, unit) = (app.repo.as_str(), app.unit.as_str());
         let token = &token.0[..];
         let result = sqlx::query!(
             r#"INSERT INTO apps (name, repo, account, stack, root, unit, token_hash)
                VALUES (?, ?, ?, ?, ?, ?, ?)"#,
             name,
-            app.repo,
+            repo,
             app.account,
             app.stack.as_str(),
             root,
-            app.unit,
+            unit,
             token
         )
         .execute(&self.write)

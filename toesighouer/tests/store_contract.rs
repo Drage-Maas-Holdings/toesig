@@ -3,20 +3,18 @@
 //! adapter in src/store/ has no line here.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::path::PathBuf;
-
 use toesighouer::auth;
-use toesighouer::store::{App, AppName, Stack, Store, StoreError};
+use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, StoreError, UnitName};
 
 /// An app with the fields a test needs, named after the fixture repo pattern.
 fn named_app(name: &str) -> App {
     App {
         name: AppName::parse(name).unwrap(),
-        repo: format!("Drage-Maas-Holdings/{name}"),
+        repo: RepoSlug::parse(&format!("Drage-Maas-Holdings/{name}")).unwrap(),
         account: name.to_owned(),
         stack: Stack::Api,
-        root: PathBuf::from(format!("/srv/{name}")),
-        unit: format!("{name}.service"),
+        root: AppRoot::parse(&format!("/srv/{name}")).unwrap(),
+        unit: UnitName::parse(&format!("{name}.service")).unwrap(),
     }
 }
 
