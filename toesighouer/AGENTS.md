@@ -16,7 +16,7 @@ toesighouer is a Standalone API: a JSON API in Rust, made with the `api-stack` s
 - **Migrations are new files.** Add `migrations/sqlite/NNNN_name.sql` with `STRICT` tables, and never edit a migration that has been deployed.
 - **Every error is problem details.** Return `ApiError`, and take input through `ApiJson` and `ApiPath`, so a rejection is `application/problem+json` too.
 - **Routes live under `/v1/`.** Each one has a `#[utoipa::path]` attribute and a test in `tests/api.rs`.
-- **Input becomes domain types.** Request structs use `#[serde(deny_unknown_fields)]`, and values are validated when they become domain types such as `ItemName`.
+- **Input becomes domain types.** Request structs use `#[serde(deny_unknown_fields)]`, and values are validated when they become domain types such as `AppName`.
 - **Code style.** No `unwrap` or `expect` outside tests, and no `unsafe`. Use `thiserror` in the library and `anyhow` only in `main.rs`.
 - **Never edit `.sqlx/` or `openapi.json` by hand.** `make sqlx-prepare` and `make openapi` write them. Commit them with the change that caused them.
 
