@@ -2,6 +2,9 @@ name: Funnel check
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - "12-toesighouer-deploy-webhook"
 
 jobs:
   check:
