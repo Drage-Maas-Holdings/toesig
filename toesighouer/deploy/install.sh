@@ -176,11 +176,16 @@ else
     address=":$http_port"
     site_directives="	bind 127.0.0.1"
 fi
-{
-    printf '\n# Toesighouer\n%s {\n' "$address"
-    [ -z "$site_directives" ] || printf '%s\n' "$site_directives"
-    printf '\treverse_proxy unix//run/toesighouer/toesighouer.sock\n}\n'
-} >>/etc/caddy/Caddyfile
+# A failed install run again must not add a second block, so skip the append on the marker.
+if grep -qx '# Toesighouer' /etc/caddy/Caddyfile 2>/dev/null; then
+    echo "The Caddyfile already has a Toesighouer block, leaving it as it is"
+else
+    {
+        printf '\n# Toesighouer\n%s {\n' "$address"
+        [ -z "$site_directives" ] || printf '%s\n' "$site_directives"
+        printf '\treverse_proxy unix//run/toesighouer/toesighouer.sock\n}\n'
+    } >>/etc/caddy/Caddyfile
+fi
 
 echo "Starting Toesighouer"
 ln -sfn "releases/$tag" "$ROOT/current"

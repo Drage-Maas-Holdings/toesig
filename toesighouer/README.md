@@ -99,6 +99,16 @@ export DATABASE_URL=sqlite:/srv/toesighouer/data/toesighouer.db
 journalctl -u toesighouer-upgrade
 ```
 
+The inbox upgrade does not replace the systemd unit files. A release that changes anything under
+`deploy/` needs a person to copy the changed units into `/etc/systemd/system/` and reload systemd.
+Run by a person, as root:
+
+```bash
+cd /srv/toesighouer/current/deploy
+install -m 0644 toesighouer-upgrade.service /etc/systemd/system/   # name each changed unit
+systemctl daemon-reload
+```
+
 A bad checksum leaves `current` where it was and empties the inbox. Fix the tarball or its
 checksum file and copy the pair again. Drop in one release at a time, and copy the tarball and
 its `.sha256` file together.
