@@ -133,7 +133,8 @@ usermod -aG toesighouer caddy
 echo "Creating the folders"
 install -d -o toesighouer -g "$ADMIN_GROUP" -m 0755 "$ROOT" "$ROOT/releases"
 install -d -o toesighouer -g "$ADMIN_GROUP" -m 2770 "$ROOT/data" "$ROOT/backups" "$ROOT/upgrade"
-install -d -o toesighouer -g toesighouer -m 0750 "$SPOOL"
+# Each app's deploy job reaches its own folder through the spool root, but cannot list the rest.
+install -d -o toesighouer -g toesighouer -m 0751 "$SPOOL"
 install -d -o root -g toesighouer -m 0750 "$ETC"
 
 echo "Unpacking $name into $ROOT/releases/$tag"
