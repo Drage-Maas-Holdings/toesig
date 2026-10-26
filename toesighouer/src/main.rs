@@ -34,6 +34,9 @@ enum Command {
     Serve {
         #[arg(long, env = "LISTEN")]
         listen: String,
+        /// Where each app's spool folder lives
+        #[arg(long, env = "TOESIGHOUER_SPOOL", default_value = "/var/spool/toesighouer")]
+        spool: PathBuf,
     },
     /// Apply the migrations the binary carries
     Migrate,
@@ -63,7 +66,7 @@ async fn main() -> anyhow::Result<()> {
             let path = open(cli.database_url).await?.backup(&dir, keep).await?;
             println!("{}", path.display());
         }
-        Command::Serve { listen } => serve(open(cli.database_url).await?, &listen).await?,
+        Command::Serve { listen, spool } => serve(open(cli.database_url).await?, &listen, spool).await?,
     }
     Ok(())
 }
@@ -73,8 +76,8 @@ async fn open(url: Option<String>) -> anyhow::Result<AppStore> {
     Ok(AppStore::open(&url).await?)
 }
 
-async fn serve(store: AppStore, listen: &str) -> anyhow::Result<()> {
-    let app = api::router(store);
+async fn serve(store: AppStore, listen: &str, spool: PathBuf) -> anyhow::Result<()> {
+    let app = api::router(store, spool);
     tracing::info!("listening on {listen}");
     if let Some(path) = listen.strip_prefix("unix:") {
         // A socket left behind by a crash would make bind fail.

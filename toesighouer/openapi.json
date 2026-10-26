@@ -23,6 +23,43 @@
           }
         }
       }
+    },
+    "/hooks/deploy": {
+      "post": {
+        "tags": [],
+        "summary": "Spools one deploy request for the app whose token the bearer holds. The body is ignored.",
+        "operationId": "deploy",
+        "responses": {
+          "202": {
+            "description": "The request is spooled for the app's deploy job"
+          },
+          "401": {
+            "description": "The deploy token is missing or unknown",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is over 1 KiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "deploy_token": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -52,6 +89,13 @@
             "type": "string"
           }
         }
+      }
+    },
+    "securitySchemes": {
+      "deploy_token": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A deploy token for one app"
       }
     }
   }

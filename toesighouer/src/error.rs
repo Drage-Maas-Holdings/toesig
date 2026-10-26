@@ -14,12 +14,16 @@ use crate::store::StoreError;
 pub enum ApiError {
     #[error("{0}")]
     BadRequest(String),
-    #[error("a valid API key is required")]
+    #[error("a valid deploy token is required")]
     Unauthorized,
+    #[error("the request body is over 1 KiB")]
+    PayloadTooLarge,
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error(transparent)]
     Store(#[from] StoreError),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
 }
 
 /// The body of every error response.
@@ -37,8 +41,9 @@ impl ApiError {
         match self {
             ApiError::BadRequest(_) => StatusCode::BAD_REQUEST,
             ApiError::Unauthorized => StatusCode::UNAUTHORIZED,
+            ApiError::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             ApiError::NotFound(_) => StatusCode::NOT_FOUND,
-            ApiError::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            ApiError::Store(_) | ApiError::Io(_) => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
 }
@@ -50,6 +55,10 @@ impl IntoResponse for ApiError {
             ApiError::Store(error) => {
                 tracing::error!(%error, "store failed");
                 "the server could not complete the request".to_owned()
+            }
+            ApiError::Io(error) => {
+                tracing::error!(%error, "spool write failed");
+                "the server could not write the request to the spool".to_owned()
             }
             other => other.to_string(),
         };
