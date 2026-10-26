@@ -17,7 +17,7 @@ ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 NoNewPrivileges=yes
-ReadWritePaths=/srv/toesighouer/data /srv/toesighouer/backups
+ReadWritePaths=/srv/toesighouer/data /srv/toesighouer/backups /var/spool/toesighouer
 
 [Install]
 WantedBy=multi-user.target
