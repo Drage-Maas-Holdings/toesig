@@ -8,16 +8,21 @@ use std::path::PathBuf;
 use toesighouer::auth;
 use toesighouer::store::{App, AppName, Stack, Store, StoreError};
 
+/// An app with the fields a test needs, named after the fixture repo pattern.
+fn named_app(name: &str) -> App {
+    App {
+        name: AppName::parse(name).unwrap(),
+        repo: format!("Drage-Maas-Holdings/{name}"),
+        account: name.to_owned(),
+        stack: Stack::Api,
+        root: PathBuf::from(format!("/srv/{name}")),
+        unit: format!("{name}.service"),
+    }
+}
+
 /// The app the end-to-end test deploys: the fixture repo on `mock-it-trust`.
 fn mock_app() -> App {
-    App {
-        name: AppName::parse("toesig-mock-app").unwrap(),
-        repo: "Drage-Maas-Holdings/toesig-mock-app".to_owned(),
-        account: "toesig-mock-app".to_owned(),
-        stack: Stack::Api,
-        root: PathBuf::from("/srv/toesig-mock-app"),
-        unit: "toesig-mock-app.service".to_owned(),
-    }
+    named_app("toesig-mock-app")
 }
 
 macro_rules! store_contract {
@@ -53,6 +58,20 @@ macro_rules! store_contract {
                     "got {error:?}"
                 );
                 assert_eq!(store.list_apps().await.unwrap(), vec![app]);
+            }
+
+            #[tokio::test]
+            async fn a_removed_app_has_no_token() {
+                let (store, _guard) = $open.await;
+                let alpha = named_app("alpha-app");
+                let beta = named_app("beta-app");
+                store.add_app(&alpha, auth::hash_token("alpha-token")).await.unwrap();
+                store.add_app(&beta, auth::hash_token("beta-token")).await.unwrap();
+                store.remove_app(&alpha.name).await.unwrap();
+                assert_eq!(
+                    store.token_hashes().await.unwrap(),
+                    vec![(beta.name.clone(), auth::hash_token("beta-token"))]
+                );
             }
         }
     };

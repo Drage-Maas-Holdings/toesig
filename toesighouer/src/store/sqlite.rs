@@ -39,6 +39,12 @@ struct AppRow {
     unit: String,
 }
 
+/// A row of `apps` holding only the token hash.
+struct TokenRow {
+    name: String,
+    token_hash: Vec<u8>,
+}
+
 impl TryFrom<AppRow> for App {
     type Error = StoreError;
 
@@ -164,5 +170,28 @@ impl Store for SqliteStore {
         .fetch_all(&self.read)
         .await?;
         rows.into_iter().map(App::try_from).collect()
+    }
+
+    async fn remove_app(&self, name: &AppName) -> Result<(), StoreError> {
+        sqlx::query!("DELETE FROM apps WHERE name = ?", name.as_str())
+            .execute(&self.write)
+            .await?;
+        Ok(())
+    }
+
+    async fn token_hashes(&self) -> Result<Vec<(AppName, TokenHash)>, StoreError> {
+        let rows = sqlx::query_as!(TokenRow, "SELECT name, token_hash FROM apps ORDER BY name")
+            .fetch_all(&self.read)
+            .await?;
+        rows.into_iter()
+            .map(|row| {
+                let name = AppName::parse(&row.name).map_err(StoreError::Backend)?;
+                let hash: [u8; 32] = row
+                    .token_hash
+                    .try_into()
+                    .map_err(|_| StoreError::Backend("a stored token hash is not 32 bytes".to_owned()))?;
+                Ok((name, TokenHash(hash)))
+            })
+            .collect()
     }
 }

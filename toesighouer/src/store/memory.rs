@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::{App, Store, StoreError, TokenHash};
+use super::{App, AppName, Store, StoreError, TokenHash};
 
 #[derive(Clone, Default)]
 pub struct MemoryStore {
@@ -37,5 +37,21 @@ impl Store for MemoryStore {
         let mut apps: Vec<App> = self.lock()?.apps.iter().map(|(app, _)| app.clone()).collect();
         apps.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
         Ok(apps)
+    }
+
+    async fn remove_app(&self, name: &AppName) -> Result<(), StoreError> {
+        self.lock()?.apps.retain(|(app, _)| &app.name != name);
+        Ok(())
+    }
+
+    async fn token_hashes(&self) -> Result<Vec<(AppName, TokenHash)>, StoreError> {
+        let mut hashes: Vec<(AppName, TokenHash)> = self
+            .lock()?
+            .apps
+            .iter()
+            .map(|(app, token)| (app.name.clone(), *token))
+            .collect();
+        hashes.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        Ok(hashes)
     }
 }

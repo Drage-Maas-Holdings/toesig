@@ -109,4 +109,11 @@ pub trait Store: Clone + Send + Sync + 'static {
 
     /// Every registered app, ordered by name.
     fn list_apps(&self) -> impl Future<Output = Result<Vec<App>, StoreError>> + Send;
+
+    /// Removes the app called `name`. Removing a name that is not registered does nothing.
+    fn remove_app(&self, name: &AppName) -> impl Future<Output = Result<(), StoreError>> + Send;
+
+    /// Every app's name and token hash, ordered by name. The webhook compares a token against
+    /// all of them, so a lookup costs the same however many apps there are.
+    fn token_hashes(&self) -> impl Future<Output = Result<Vec<(AppName, TokenHash)>, StoreError>> + Send;
 }
