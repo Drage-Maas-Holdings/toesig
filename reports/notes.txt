@@ -1,4 +1,5 @@
 DEFERRED
+- 26 October 2026 | #12 | A script that upgrades Toesighouer on several servers one at a time, and where the list of servers lives. | Wait until there is more than one server.
 OUT OF SCOPE
 - 20 October 2026 | #1 | The Django SDK, error ingestion and error grouping. | The full design in DESIGN.md, later issues.
 - 20 October 2026 | #1 | Database health monitoring and registered database assets. | Later issue.
@@ -8,6 +9,12 @@ OUT OF SCOPE
 - 20 October 2026 | #1 | Certificate expiry (the reference's "Cert Exp." figure). | A Worker's fetch does not expose the certificate.
 - 20 October 2026 | #1 | The SSH section that will replace the "Status Page" button, and public status pages. | Later issue.
 - 20 October 2026 | #1 | Multiple users and accounts. | Personal use only.
+- 26 October 2026 | #12 | The audit and event log, its API keys and its backups. | Later issue.
+- 26 October 2026 | #12 | The Worker route for failed-deploy, failed-backup and certificate-renewal alerts. | Later issue.
+- 26 October 2026 | #12 | Deploys of TUI tools and Desktop apps through Toesighouer. | Deployed case by case.
+- 26 October 2026 | #12 | Rolling data back on a rollback. | A deploy never rolls data back.
+- 26 October 2026 | #12 | Toesighouer deploying itself through its own webhook. | Upgrades go through its inbox folder.
+- 26 October 2026 | #12 | Caddy certificates on machines that only the tailnet reaches. | Tailscale ends TLS on mock-it-trust.
 DECISIONS
 - 26 October 2026 | - | Toesighouer is designed and built in this repo, in `toesighouer/`, from `TOESIGHOUER.md`. It comes before the SEO, Classic and Standalone API tests in `ds-poc`, which deploy through it. | Moved here from app 3 of `ds-poc/APPS.md` and from `prompts/default-stack.md`.
 NOTES

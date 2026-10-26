@@ -39,6 +39,17 @@ The steps after unpacking differ per stack:
 | Classic | Install the wheels with hashes, copy the database with `sqlite3 .backup` to `backups/pre-<commit>.sqlite3`, `migrate`, `collectstatic`, switch `current`, restart |
 | Standalone API | `NAME backup`, `NAME migrate`, switch `current`, restart |
 
+### How the webhook is built (decided 26 October 2026, #12)
+
+- The webhook is `POST /hooks/deploy` with `Authorization: Bearer <token>`. It ignores the body and refuses one over 1 KiB. `/v1/` is kept for the audit log.
+- Apps live in Toesighouer's SQLite database: name, repo, account, stack, app folder, unit, and the SHA-256 of a random 32-byte deploy token. The webhook compares the hash against every stored hash in constant time.
+- A person registers an app as root with `toesighouer app add`. It prints the deploy token once, which becomes the repo's GitHub secret. It also creates `/var/spool/toesighouer/<app>/`, writes the drop-in for `toesighouer-deploy@<app>.service` and the root-owned read-only GitHub token at `/etc/toesighouer/<app>/github-token`, and enables `toesighouer-deploy@<app>.path`. The database row is written as the `toesighouer` account. `app remove` undoes all of it.
+- The deploy job is `toesighouer deploy <app>`. It runs as the app's account, reads its settings from the drop-in's environment and gets the GitHub token through `LoadCredential=`, so it never opens the database. Each run clears the spool, so overlapping calls collapse into one deploy. A release that is already current is skipped. Release folders are named after the release tag.
+- Only the restart runs as root, in `ExecStartPost=+`, and only when the job left a `switched` marker in its runtime folder.
+- Agents never run as root on a server. A person runs `install.sh` and `app add` and `app remove`. Upgrades go through `/srv/toesighouer/upgrade/`, which the `toesighouer-admin` group can write: a tarball and its checksum dropped there start `toesighouer upgrade` through `toesighouer-upgrade.path`, which backs up, migrates, switches `current` and restarts. Toesighouer never deploys itself through its own webhook.
+- Toesighouer releases come from `toesighouer-v<version>` tags. `toesighouer/README.md` is the runbook.
+- The end-to-end target is the `Drage-Maas-Holdings/toesig-mock-app` repo on `mock-it-trust`, where Tailscale ends TLS in front of Caddy.
+
 ## The audit and event log
 
 From app 3 of `ds-poc/APPS.md`, where it started as the Standalone API test app.
@@ -92,9 +103,6 @@ Adapted from the end-to-end checks of app 3 in `ds-poc/APPS.md`. Run them on the
 
 ## Open questions
 
-- How Toesighouer itself is installed and upgraded. It cannot deploy its own first install through its own webhook. The server setup script in the Open items of `prompts/default-stack.md` is a candidate.
 - Who writes audit events: Toesighouer only (deploys, backups), or the apps on the same server as well, and how an app reaches the log.
 - How long the audit log is kept, given that events cannot be deleted.
-- Whether the webhook and the audit log are one binary or two, since the webhook faces the internet and the log does not.
-- Where the server's token list and the systemd path unit live, and how a new repo is added to a server.
-- The webhook's URL path, which the Funnel test also needs.
+- How several servers are upgraded at once, and where the list of servers lives. Deferred until there is more than one server.
