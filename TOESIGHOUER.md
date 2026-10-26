@@ -72,10 +72,23 @@ Adapted from the end-to-end checks of app 3 in `ds-poc/APPS.md`. Run them on the
 6. POST a batch of events and confirm the query endpoints return them correctly.
 7. Call the endpoints with a missing or invalid key and with malformed payloads, and confirm the RFC 9457 responses.
 8. Confirm `/openapi.json` matches the committed file.
-9. Call the webhook with a valid token, a wrong token and no token. Confirm the spool file, the 202 and the refusals, and that the deploy job runs as the app's account.
+9. Call the webhook with a valid token, a wrong token and no token, first with `curl` over the tailnet and then from a GitHub-hosted CI job through Funnel (see "Testing without a public IP"). Confirm the spool file, the 202 and the refusals, and that the deploy job runs as the app's account.
 10. Run `toesighouer backup` (`VACUUM INTO`) and copy the file to the `mock-s3` bucket.
 11. Restore the backup on a fresh instance, restart the service, and confirm every event and API key is still there.
 12. Add the `/healthz` address as a Toesig monitor, stop the service, and confirm the down push arrives.
+
+## Testing without a public IP
+
+`mock-it-trust` has no public IP, so GitHub-hosted CI cannot reach it. Only the webhook call has this problem. The deploy job's download of the release goes out to GitHub and works from a private address.
+
+- **Most tests call the webhook by hand.** Let CI publish the release, then send the same request from `runner` or the laptop over the tailnet: `curl -X POST https://mock-it-trust.tail9f6fa3.ts.net/<webhook path> -H "Authorization: Bearer <deploy token>"`. Everything after the call is the same as a call from GitHub.
+- **The full end-to-end test uses Tailscale Funnel, limited to the webhook path.** Funnel puts one port of a tailnet device on the public internet, so the unchanged CI workflow can call `https://mock-it-trust.tail9f6fa3.ts.net/<webhook path>`.
+  - Funnel opens a whole port, not a path. Mount only the webhook path on that port: `tailscale funnel --bg --set-path /<webhook path> http://127.0.0.1:<port>`. Anything else mounted on the same port goes public with it, so other tailnet-only addresses on the container use another port.
+  - Check before the test: `tailscale funnel status` lists only the webhook path, a request from outside the tailnet to any other path gets 404, and a request to the webhook path reaches Toesighouer with the path it expects.
+  - Use a test deploy token, never one that a real server keeps.
+  - Turn it off after the test with `tailscale funnel reset`.
+  - Funnel ends TLS itself, so Caddy sits behind it over plain HTTP. On a real server Caddy ends TLS. This does not change what the webhook test proves.
+  - The tailnet policy has to allow Funnel for the container first. `docs/installed-software.md` in the configs repo, "Incus on runner", has the setup.
 
 ## Open questions
 
@@ -84,3 +97,4 @@ Adapted from the end-to-end checks of app 3 in `ds-poc/APPS.md`. Run them on the
 - How long the audit log is kept, given that events cannot be deleted.
 - Whether the webhook and the audit log are one binary or two, since the webhook faces the internet and the log does not.
 - Where the server's token list and the systemd path unit live, and how a new repo is added to a server.
+- The webhook's URL path, which the Funnel test also needs.
