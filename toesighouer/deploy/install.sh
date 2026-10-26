@@ -165,21 +165,20 @@ echo "Writing the Caddy site block"
 mkdir -p /etc/caddy
 if [ -n "$host" ]; then
     check_url="https://$host/healthz"
-    site=$host
+    address=$host
+    site_directives=""
 else
     check_url="http://127.0.0.1:$http_port/healthz"
     # Tailscale keeps the tailnet name in the Host header, so accept any host on the port and
     # listen on loopback only. Caddy's --host mode matches the name instead.
-    site=":$http_port
-	bind 127.0.0.1"
+    address=":$http_port"
+    site_directives="	bind 127.0.0.1"
 fi
-cat >>/etc/caddy/Caddyfile <<CADDY
-
-# Toesighouer
-$site {
-	reverse_proxy unix//run/toesighouer/toesighouer.sock
-}
-CADDY
+{
+    printf '\n# Toesighouer\n%s {\n' "$address"
+    [ -z "$site_directives" ] || printf '%s\n' "$site_directives"
+    printf '\treverse_proxy unix//run/toesighouer/toesighouer.sock\n}\n'
+} >>/etc/caddy/Caddyfile
 
 echo "Starting Toesighouer"
 systemctl enable --now toesighouer.service
