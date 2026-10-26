@@ -96,8 +96,7 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
-/// Spools one deploy request for the app whose token the bearer holds. The handler reads the
-/// body and discards it, so the size limit also stops a body that arrives without a length.
+/// Spools one deploy request for the app whose token the bearer holds. The body is ignored.
 #[utoipa::path(
     post,
     path = "/hooks/deploy",
@@ -113,6 +112,8 @@ async fn deploy<S: Store>(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<StatusCode, ApiError> {
+    // The handler reads the body and discards it, so the size limit also stops a body that
+    // arrives without a length.
     if let Err(rejection) = body {
         return Err(if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
             ApiError::PayloadTooLarge
