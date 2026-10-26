@@ -4,13 +4,13 @@ Toesighouer is the part of Toesig that runs on every production server. It is pl
 
 ## Why it comes first
 
-Every server stack deploys through Toesighouer. The SEO, Classic, Standalone API and TUI test apps in `ds-poc` all need it for their deploy, rollback and install steps, so it has to exist before those tests can run end to end. The Desktop test app does not need it.
+The SEO, Classic and Standalone API stacks deploy through Toesighouer. Their test apps in `ds-poc` need it for their deploy and rollback steps, so it has to exist before those tests can run end to end. TUI tools and Desktop apps are developed on their own and deployed case by case, so they do not need it.
 
 ## What it does
 
 Toesighouer has three jobs on a server:
 
-1. It receives the deploy webhook for every stack on that server and starts each deploy.
+1. It receives the deploy webhook for the SEO, Classic and Standalone API apps on that server and starts each deploy.
 2. It keeps the server's audit and event log, which never leaves the server.
 3. It sends the Toesig Worker health and alert signals only, such as uptime, a failed deploy or a failed backup. It never sends personal data or error details.
 
@@ -38,7 +38,6 @@ The steps after unpacking differ per stack:
 | SEO | `seo-forms check` on the release, switch `current`, restart `seo-forms@<client>` |
 | Classic | Install the wheels with hashes, copy the database with `sqlite3 .backup` to `backups/pre-<commit>.sqlite3`, `migrate`, `collectstatic`, switch `current`, restart |
 | Standalone API | `NAME backup`, `NAME migrate`, switch `current`, restart |
-| TUI | Install mode: unpack into `/opt/NAME/releases/<tag>/` and point `/usr/local/bin/NAME` at it. No service and nothing to restart. Not designed yet. |
 
 ## The audit and event log
 
@@ -85,4 +84,3 @@ Adapted from the end-to-end checks of app 3 in `ds-poc/APPS.md`. Run them on the
 - How long the audit log is kept, given that events cannot be deleted.
 - Whether the webhook and the audit log are one binary or two, since the webhook faces the internet and the log does not.
 - Where the server's token list and the systemd path unit live, and how a new repo is added to a server.
-- The TUI install mode.

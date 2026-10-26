@@ -132,7 +132,7 @@ The sections below describe the full platform. None of it is built yet.
 
 ### Toesighouer
 
-Toesighouer is the part of Toesig that runs on every production server. It receives the deploy webhook for every stack, keeps the server's audit and event log on the server, and sends this Worker health and alert signals only. The server stacks in the configs repo deploy through it, so it is built before them. [`TOESIGHOUER.md`](./TOESIGHOUER.md) has its design and open questions.
+Toesighouer is the part of Toesig that runs on every production server. It receives the deploy webhook for the SEO, Classic and Standalone API stacks, keeps the server's audit and event log on the server, and sends this Worker health and alert signals only. The server stacks in the configs repo deploy through it, so it is built before them. [`TOESIGHOUER.md`](./TOESIGHOUER.md) has its design and open questions.
 
 ### Lightweight Application Monitoring
 
