@@ -73,6 +73,22 @@ macro_rules! store_contract {
                     vec![(beta.name.clone(), auth::hash_token("beta-token"))]
                 );
             }
+
+            #[tokio::test]
+            async fn token_hashes_returns_every_app() {
+                let (store, _guard) = $open.await;
+                let alpha = named_app("alpha-app");
+                let beta = named_app("beta-app");
+                store.add_app(&alpha, auth::hash_token("alpha-token")).await.unwrap();
+                store.add_app(&beta, auth::hash_token("beta-token")).await.unwrap();
+                assert_eq!(
+                    store.token_hashes().await.unwrap(),
+                    vec![
+                        (alpha.name.clone(), auth::hash_token("alpha-token")),
+                        (beta.name.clone(), auth::hash_token("beta-token")),
+                    ]
+                );
+            }
         }
     };
 }
