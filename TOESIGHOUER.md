@@ -68,7 +68,7 @@ Mock data for tests: 8 to 10 API keys with different labels, and 300 to 500 audi
 
 The Worker today is an HTTP uptime monitor with ntfy pushes (`DESIGN.md`). Toesighouer can use it in two steps.
 
-1. **Uptime, with no Worker change.** Add each server's Toesighouer `/healthz` address as a monitor in the desktop app. The Worker checks it every minute and pushes to ntfy when it goes down. Each server uses one of the 20 monitors.
+1. **Uptime, with no Worker change.** Add each server's Toesighouer `/healthz` address as a monitor in the desktop app. The Worker checks it every minute and pushes to ntfy when it goes down. Each server uses one of the 20 monitors. The Worker checks from Cloudflare, so the address must be public: Caddy's hostname on a real server, or a Funnel path on a tailnet-only machine such as `mock-it-trust`.
 2. **Alerts, with a Worker change.** A failed deploy, a failed backup or a Caddy certificate renewal failure needs a new Worker route that accepts a signal from a server and sends an ntfy push. That route needs a token per server, which overlaps with the project tokens in "Planned full design" in `DESIGN.md`. A signal holds the server name, the kind of failure and a time, and nothing from the log.
 
 ## Validation
@@ -94,7 +94,7 @@ Adapted from the end-to-end checks of app 3 in `ds-poc/APPS.md`. Run them on the
 
 - **Most tests call the webhook by hand.** Let CI publish the release, then send the same request from `runner` or the laptop over the tailnet: `curl -X POST https://mock-it-trust.tail9f6fa3.ts.net/<webhook path> -H "Authorization: Bearer <deploy token>"`. Everything after the call is the same as a call from GitHub.
 - **The full end-to-end test uses Tailscale Funnel, limited to the webhook path.** Funnel puts one port of a tailnet device on the public internet, so the unchanged CI workflow can call `https://mock-it-trust.tail9f6fa3.ts.net/<webhook path>`.
-  - Funnel opens a whole port, not a path. Mount only the webhook path on that port: `tailscale funnel --bg --set-path /<webhook path> http://127.0.0.1:<port>`. Anything else mounted on the same port goes public with it, so other tailnet-only addresses on the container use another port.
+  - Funnel opens a whole port, not a path. Mount only the webhook path on that port: `tailscale funnel --bg --set-path /hooks/deploy http://127.0.0.1:<port>/hooks/deploy`. Tailscale strips the mounted prefix before it proxies, so the target repeats the path; otherwise Toesighouer receives `/` and answers 404. Anything else mounted on the same port goes public with it, so other tailnet-only addresses on the container use another port.
   - Check before the test: `tailscale funnel status` lists only the webhook path, a request from outside the tailnet to any other path gets 404, and a request to the webhook path reaches Toesighouer with the path it expects.
   - Use a test deploy token, never one that a real server keeps.
   - Turn it off after the test with `tailscale funnel reset`.

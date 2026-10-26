@@ -127,11 +127,8 @@ if ! getent passwd toesighouer >/dev/null; then
 fi
 getent group "$ADMIN_GROUP" >/dev/null || groupadd --system "$ADMIN_GROUP"
 usermod -aG "$ADMIN_GROUP" "$admin"
-if getent passwd caddy >/dev/null; then
-    usermod -aG toesighouer caddy
-else
-    echo "install.sh: warning: there is no caddy account, so Caddy cannot reach the socket" >&2
-fi
+getent passwd caddy >/dev/null || die "install Caddy first, so the caddy account can reach the socket"
+usermod -aG toesighouer caddy
 
 echo "Creating the folders"
 install -d -o toesighouer -g "$ADMIN_GROUP" -m 2770 \
@@ -167,16 +164,19 @@ systemctl daemon-reload
 echo "Writing the Caddy site block"
 mkdir -p /etc/caddy
 if [ -n "$host" ]; then
-    address=$host
     check_url="https://$host/healthz"
+    site=$host
 else
-    address="http://127.0.0.1:$http_port"
     check_url="http://127.0.0.1:$http_port/healthz"
+    # Tailscale keeps the tailnet name in the Host header, so accept any host on the port and
+    # listen on loopback only. Caddy's --host mode matches the name instead.
+    site=":$http_port
+	bind 127.0.0.1"
 fi
 cat >>/etc/caddy/Caddyfile <<CADDY
 
 # Toesighouer
-$address {
+$site {
 	reverse_proxy unix//run/toesighouer/toesighouer.sock
 }
 CADDY
@@ -185,10 +185,9 @@ echo "Starting Toesighouer"
 systemctl enable --now toesighouer.service
 systemctl enable --now toesighouer-upgrade.path
 systemctl enable --now toesighouer-backup.timer
-if systemctl cat caddy.service >/dev/null 2>&1; then
-    systemctl enable --now caddy.service
-    systemctl reload caddy.service
-fi
+systemctl enable --now caddy.service
+# A restart, not a reload, so Caddy picks up its new toesighouer group membership.
+systemctl restart caddy.service
 
 echo
 echo "Toesighouer $tag is installed."

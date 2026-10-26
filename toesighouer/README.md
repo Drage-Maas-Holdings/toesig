@@ -39,24 +39,28 @@ publishes two assets on the GitHub release: `toesighouer-v0.2.0.tar.gz` and
 
 ## How do I install it for the first time?
 
-Run by a person, as root. Copy both release assets to the server and unpack `install.sh` from
-the tarball beside them:
+Run by a person, as root. Install Caddy first, so the `caddy` account exists, and copy both
+release assets to the server:
 
 ```bash
+apt-get install -y caddy
 tar -xzf toesighouer-v0.2.0.tar.gz ./install.sh
 sudo ./install.sh toesighouer-v0.2.0.tar.gz toesighouer-v0.2.0.tar.gz.sha256 \
     --admin pjmaas --host toesighouer.example.co.za
 ```
 
 Use `--http-port PORT` instead of `--host HOST` on a machine behind Tailscale, where Tailscale
-ends TLS and Caddy serves plain HTTP on a local port.
+ends TLS and Caddy serves plain HTTP on a local port. That site block matches any host on the
+port, because Tailscale keeps the tailnet name in the `Host` header, and it listens on loopback
+only.
 
 The script checks the checksum, creates the `toesighouer` account, the `toesighouer` group and
 the `toesighouer-admin` group, adds `caddy` to `toesighouer` and the admin account to
 `toesighouer-admin`, and creates the folders in the table above. It unpacks the release, points
 `current` at it, writes `/etc/toesighouer/env`, runs `migrate` with `?mode=rwc`, installs every
-unit from the tarball's `deploy/`, writes a Caddy site block, and enables `toesighouer.service`,
-`toesighouer-upgrade.path` and `toesighouer-backup.timer`.
+unit from the tarball's `deploy/`, writes a Caddy site block, restarts Caddy so it joins the
+`toesighouer` group, and enables `toesighouer.service`, `toesighouer-upgrade.path` and
+`toesighouer-backup.timer`.
 
 Check it answers:
 
@@ -160,12 +164,22 @@ under "Testing without a public IP". The fixture and the full walk-through are #
 Inside the container, install Toesighouer with `--http-port <port>`. Then check that Tailscale
 exposes only the webhook path, and that other paths get a 404 from outside the tailnet.
 
+Tailscale strips the mounted prefix before it proxies, so repeat the path in the target. To
+check the webhook over the tailnet first, use `serve`; replace it with `funnel` for the public
+call from CI.
+
 Run by a person, as root on the container:
 
 ```bash
-tailscale funnel --bg --set-path /hooks/deploy http://127.0.0.1:<port>
+tailscale serve --bg --set-path /hooks/deploy http://127.0.0.1:<port>/hooks/deploy
+# or, to expose it to GitHub-hosted CI:
+tailscale funnel --bg --set-path /hooks/deploy http://127.0.0.1:<port>/hooks/deploy
 tailscale funnel status
 ```
+
+`tailscale funnel status` lists only `/hooks/deploy`, and a request from outside the tailnet to
+any other path gets a 404 from Caddy. A request to `/healthz` is 404 while only the webhook is
+mounted; `/healthz` is mounted the same way when a Toesig monitor needs it.
 
 Call the webhook from outside the tailnet with a test deploy token, never a real server's
 token:
