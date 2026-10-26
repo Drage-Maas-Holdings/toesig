@@ -11,9 +11,6 @@ use std::process::Command;
 use crate::releases::{self, ReleaseError};
 use crate::store::{AppName, Stack};
 
-/// How many release folders a deploy leaves on the server, so a rollback has somewhere to go.
-const RELEASES_KEPT: usize = 5;
-
 /// The GitHub release a deploy installs: its tag, and the API URLs of its tarball and the
 /// `sha256sum` file beside it.
 #[derive(Debug, Clone)]
@@ -122,7 +119,7 @@ pub async fn run(config: &Config, source: &impl ReleaseSource) -> Result<Outcome
     for step in &steps_for(config, &release_dir, &release.tag) {
         run_step(config, step)?;
     }
-    releases::prune(&config.root, RELEASES_KEPT)?;
+    releases::prune(&config.root, releases::RELEASES_KEPT)?;
     releases::switch(&config.root, &release.tag)?;
     let marker = config.runtime.join("switched");
     std::fs::write(&marker, b"").map_err(|error| DeployError::io(format!("write {}", marker.display()), error))?;

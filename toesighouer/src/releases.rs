@@ -9,6 +9,10 @@ use std::path::{Path, PathBuf};
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
 
+/// How many release folders a deploy or an upgrade leaves on the server, so a rollback has
+/// somewhere to go.
+pub const RELEASES_KEPT: usize = 5;
+
 /// Why a release folder could not be made.
 #[derive(Debug, thiserror::Error)]
 pub enum ReleaseError {

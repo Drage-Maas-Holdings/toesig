@@ -10,9 +10,6 @@ use std::process::Command;
 
 use crate::releases::{self, ReleaseError};
 
-/// How many release folders an upgrade leaves on the server, so a rollback has somewhere to go.
-const RELEASES_KEPT: usize = 5;
-
 /// The folders an upgrade reads and writes. A server uses `/srv/toesighouer` and systemd's
 /// runtime folder; a test points them at a temporary folder.
 #[derive(Debug, Clone)]
@@ -110,7 +107,7 @@ fn upgrade(paths: &UpgradePaths) -> Result<String, UpgradeError> {
     run_step(&binary, "backup")?;
     run_step(&binary, "migrate")?;
     releases::switch(&paths.root, &tag)?;
-    releases::prune(&paths.root, RELEASES_KEPT)?;
+    releases::prune(&paths.root, releases::RELEASES_KEPT)?;
     let marker = paths.runtime.join("switched");
     fs::write(&marker, b"").map_err(|error| UpgradeError::io(format!("write {}", marker.display()), error))?;
     Ok(tag)
