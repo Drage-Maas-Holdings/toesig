@@ -330,19 +330,36 @@ async fn print_status(url: Option<String>, root: &Path, json: bool) -> anyhow::R
     Ok(())
 }
 
-/// Runs one deploy for `app`, with the repo token systemd passes in as a credential.
+/// Runs one deploy for `app`, with the repo token systemd passes in as a credential. A container
+/// whose systemd cannot mount the credential folder gets a root-made copy in the runtime folder
+/// instead, so the job reads that when `CREDENTIALS_DIRECTORY` is unset.
 async fn run_deploy(app: &AppName) -> anyhow::Result<()> {
     let config = deploy_config(app)?;
-    let directory = std::env::var("CREDENTIALS_DIRECTORY")
-        .context("set CREDENTIALS_DIRECTORY, which systemd sets from LoadCredential=")?;
-    let token_file = Path::new(&directory).join("github-token");
-    let token = std::fs::read_to_string(&token_file).with_context(|| format!("read {}", token_file.display()))?;
+    let token = read_github_token()?;
     let source = github::GitHub::new(token.trim().to_owned())?;
     match deploy::run(&config, &source).await? {
         deploy::Outcome::Deployed(tag) => tracing::info!("deployed {tag}"),
         deploy::Outcome::AlreadyCurrent => {}
     }
     Ok(())
+}
+
+/// The repo's read-only token: systemd's credential when it is there, otherwise the copy the
+/// drop-in's `ExecStartPre=+` makes in the unit's runtime folder.
+fn read_github_token() -> anyhow::Result<String> {
+    let credential = std::env::var("CREDENTIALS_DIRECTORY")
+        .ok()
+        .map(|directory| Path::new(&directory).join("github-token"))
+        .filter(|file| file.exists());
+    let file = match credential {
+        Some(file) => file,
+        None => {
+            let runtime = std::env::var("RUNTIME_DIRECTORY")
+                .context("set RUNTIME_DIRECTORY, which systemd sets from RuntimeDirectory=")?;
+            Path::new(&runtime).join("github-token")
+        }
+    };
+    std::fs::read_to_string(&file).with_context(|| format!("read {}", file.display()))
 }
 
 /// The app's settings, from the environment its systemd drop-in sets. The command runs as the

@@ -143,7 +143,9 @@ sudo env DATABASE_URL=sqlite:/srv/toesighouer/data/toesighouer.db \
 It prints the deploy token once, and never again. Store it as the repo's
 `TOESIGHOUER_DEPLOY_TOKEN` secret, which the repo's CI sends as
 `Authorization: Bearer <token>` to `POST https://<host>/hooks/deploy`. It also writes the app's
-spool folder, its mode 600 token file and its systemd drop-in, and starts its path unit.
+spool folder, its mode 600 token file and its systemd drop-in, and starts its path unit. The
+deploy job reads the token through systemd's credential, or from the root-made 0400 copy in its
+runtime folder when the host's systemd cannot deliver credentials.
 
 The app's account must already exist, with its own folders and unit. `--stack` is `seo`,
 `classic` or `api`, and it decides the steps a deploy runs.

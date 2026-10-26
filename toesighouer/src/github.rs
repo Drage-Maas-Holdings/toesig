@@ -1,5 +1,5 @@
 //! The production `ReleaseSource`: GitHub's release API with the repo's read-only token from
-//! `$CREDENTIALS_DIRECTORY/github-token`.
+//! `$CREDENTIALS_DIRECTORY/github-token`, or the runtime copy the deploy drop-in makes.
 
 use std::path::Path;
 

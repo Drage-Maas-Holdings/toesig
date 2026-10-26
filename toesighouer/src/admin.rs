@@ -210,7 +210,8 @@ fn drop_in_text(paths: &Paths, app: &App) -> String {
          Environment=TOESIGHOUER_ROOT={root}\n\
          Environment=TOESIGHOUER_UNIT={unit}\n\
          Environment=TOESIGHOUER_SPOOL={spool}\n\
-         LoadCredential=github-token:{credential}\n",
+         LoadCredential=github-token:{credential}\n\
+         ExecStartPre=+/usr/bin/install -m 0400 -o {account} {credential} %t/toesighouer-deploy/%i/github-token\n",
         account = app.account,
         name = app.name.as_str(),
         repo = app.repo,
