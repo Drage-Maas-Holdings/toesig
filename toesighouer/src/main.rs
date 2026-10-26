@@ -17,7 +17,9 @@ use toesighouer::api::{self, ApiDoc};
 use toesighouer::auth;
 use toesighouer::deploy;
 use toesighouer::github;
+use toesighouer::status;
 use toesighouer::store::{App, AppName, Stack, Store, StoreError, TokenHash};
+use toesighouer::upgrade;
 
 /// The program that manages systemd units, and the stand-in a test puts in its place.
 const SYSTEMCTL: &str = "systemctl";
@@ -72,6 +74,23 @@ enum Command {
     Deploy {
         /// The app's name, as `app add` registered it
         app: AppName,
+    },
+    /// Install the release in the upgrade inbox, then back up, migrate and switch to it
+    #[command(after_help = "Example:\n  toesighouer upgrade")]
+    Upgrade {
+        /// The root holding releases/, data/, backups/ and the upgrade inbox
+        #[arg(long, env = "TOESIGHOUER_ROOT", default_value = "/srv/toesighouer")]
+        root: PathBuf,
+    },
+    /// Print the release current points at and how many apps are registered
+    #[command(after_help = "Example:\n  toesighouer status --json")]
+    Status {
+        /// The root holding the releases folder and the current link
+        #[arg(long, env = "TOESIGHOUER_ROOT", default_value = "/srv/toesighouer")]
+        root: PathBuf,
+        /// Print the status as JSON
+        #[arg(long)]
+        json: bool,
     },
     /// Print the OpenAPI document
     #[command(after_help = "Example:\n  toesighouer openapi > openapi.json")]
@@ -201,6 +220,9 @@ fn next_step(error: &anyhow::Error) -> String {
     if let Some(deploy) = error.downcast_ref::<deploy::DeployError>() {
         return deploy.next_step();
     }
+    if let Some(upgrade) = error.downcast_ref::<upgrade::UpgradeError>() {
+        return upgrade.next_step();
+    }
     match error.downcast_ref::<AdminError>() {
         Some(admin) => admin.next_step(),
         None => "read the reason above, fix it, then run the command again".to_owned(),
@@ -216,6 +238,8 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             println!("{}", path.display());
         }
         Command::Deploy { app } => run_deploy(&app).await?,
+        Command::Upgrade { root } => run_upgrade(&root)?,
+        Command::Status { root, json } => print_status(cli.database_url, &root, json).await?,
         Command::Serve { listen, spool } => serve(open(cli.database_url).await?, &listen, spool).await?,
         Command::App { command } => app(cli.database_url, command).await?,
     }
@@ -273,6 +297,35 @@ async fn app(url: Option<String>, command: AppCommand) -> anyhow::Result<()> {
             let hash = auth::parse_hash(hash.trim()).map_err(anyhow::Error::msg)?;
             store.add_app(&args.fields.app(), hash).await?;
         }
+    }
+    Ok(())
+}
+
+/// Installs the release in the upgrade inbox and reports its tag.
+fn run_upgrade(root: &Path) -> anyhow::Result<()> {
+    let runtime = std::env::var("RUNTIME_DIRECTORY")
+        .context("set RUNTIME_DIRECTORY, which systemd sets from RuntimeDirectory=")?;
+    let paths = upgrade::UpgradePaths {
+        root: root.to_path_buf(),
+        inbox: root.join("upgrade"),
+        runtime: PathBuf::from(runtime),
+    };
+    let tag = upgrade::run(&paths)?;
+    tracing::info!("upgraded to {tag}");
+    Ok(())
+}
+
+/// Prints the tag `current` points at and how many apps are registered.
+async fn print_status(url: Option<String>, root: &Path, json: bool) -> anyhow::Result<()> {
+    let status = status::read(root, &open(url).await?).await?;
+    if json {
+        println!("{}", serde_json::to_string(&status)?);
+    } else {
+        match &status.tag {
+            Some(tag) => println!("tag\t{tag}"),
+            None => println!("tag\t-"),
+        }
+        println!("apps\t{}", status.apps);
     }
     Ok(())
 }
