@@ -33,6 +33,7 @@ utoipa = "5"
 
 [dev-dependencies]
 assert_cmd = "2"
+futures-util = "0.3"
 tempfile = "3"
 tower = { version = "0.5", features = ["util"] }
 

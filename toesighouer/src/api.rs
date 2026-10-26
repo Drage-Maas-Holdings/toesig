@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -94,7 +96,8 @@ async fn healthz() -> &'static str {
     "ok"
 }
 
-/// Spools one deploy request for the app whose token the bearer holds. The body is ignored.
+/// Spools one deploy request for the app whose token the bearer holds. The handler reads the
+/// body and discards it, so the size limit also stops a body that arrives without a length.
 #[utoipa::path(
     post,
     path = "/hooks/deploy",
@@ -105,7 +108,18 @@ async fn healthz() -> &'static str {
     ),
     security(("deploy_token" = []))
 )]
-async fn deploy<S: Store>(State(state): State<AppState<S>>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
+async fn deploy<S: Store>(
+    State(state): State<AppState<S>>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<StatusCode, ApiError> {
+    if let Err(rejection) = body {
+        return Err(if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            ApiError::PayloadTooLarge
+        } else {
+            ApiError::BadRequest(rejection.body_text())
+        });
+    }
     let token = bearer(&headers).ok_or(ApiError::Unauthorized)?;
     // Every hash is compared, so the lookup costs the same whichever app the token belongs to.
     let hashes = state.store.token_hashes().await?;

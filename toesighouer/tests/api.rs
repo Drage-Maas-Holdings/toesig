@@ -125,11 +125,28 @@ async fn a_missing_token_is_refused() {
 #[tokio::test]
 async fn a_large_body_is_refused() {
     let (app, spool) = fixture().await;
-    // A real HTTP client sends the length, and that is what the body limit layer checks.
     let request = Request::post("/hooks/deploy")
         .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
         .header(header::CONTENT_LENGTH, "2048")
         .body(Body::from(vec![b'x'; 2048]))
+        .unwrap();
+    let (status, headers, body) = send(&app, request).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(is_problem(&headers));
+    assert_eq!(body["status"], 413);
+    assert!(entries(&spool.path().join("demo")).is_empty());
+}
+
+#[tokio::test]
+async fn a_large_chunked_body_is_refused() {
+    let (app, spool) = fixture().await;
+    let chunks = vec![
+        Ok::<_, std::convert::Infallible>(axum::body::Bytes::from(vec![b'x'; 1024])),
+        Ok(axum::body::Bytes::from(vec![b'x'; 1024])),
+    ];
+    let request = Request::post("/hooks/deploy")
+        .header(header::AUTHORIZATION, format!("Bearer {TOKEN}"))
+        .body(Body::from_stream(futures_util::stream::iter(chunks)))
         .unwrap();
     let (status, headers, body) = send(&app, request).await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
