@@ -1,0 +1,19 @@
+name: Funnel check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: /healthz is not public
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' https://mock-it-trust.tail9f6fa3.ts.net/healthz)
+          echo "healthz $code"
+          test "$code" = 404
+      - name: /hooks/deploy without a token is 401
+        run: |
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST https://mock-it-trust.tail9f6fa3.ts.net/hooks/deploy)
+          echo "webhook $code"
+          test "$code" = 401
