@@ -146,7 +146,6 @@ chown -R toesighouer:"$ADMIN_GROUP" "$release"
 # The tarball's root entry carries the mode of the build's temporary folder, which is 0700.
 chmod 0755 "$release"
 chmod 0755 "$release/toesighouer"
-ln -sfn "releases/$tag" "$ROOT/current"
 
 echo "Writing $ETC/env"
 install -m 0640 -o root -g toesighouer "$release/deploy/env.example" "$ETC/env"
@@ -184,6 +183,7 @@ fi
 } >>/etc/caddy/Caddyfile
 
 echo "Starting Toesighouer"
+ln -sfn "releases/$tag" "$ROOT/current"
 systemctl enable --now toesighouer.service
 systemctl enable --now toesighouer-upgrade.path
 systemctl enable --now toesighouer-backup.timer

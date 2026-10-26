@@ -60,9 +60,10 @@ only.
 
 The script checks the checksum, creates the `toesighouer` account, the `toesighouer` group and
 the `toesighouer-admin` group, adds `caddy` to `toesighouer` and the admin account to
-`toesighouer-admin`, and creates the folders in the table above. It unpacks the release, points
-`current` at it, writes `/etc/toesighouer/env`, runs `migrate` with `?mode=rwc`, installs every
-unit from the tarball's `deploy/`, writes a Caddy site block, restarts Caddy so it joins the
+`toesighouer-admin`, and creates the folders in the table above. It unpacks the release, writes
+`/etc/toesighouer/env`, runs `migrate` with `?mode=rwc`, installs every unit from the tarball's
+`deploy/`, writes a Caddy site block, points `current` at the release just before it starts
+anything (so a failed first install can be run again), restarts Caddy so it joins the
 `toesighouer` group, and enables `toesighouer.service`, `toesighouer-upgrade.path` and
 `toesighouer-backup.timer`.
 
