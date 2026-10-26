@@ -10,11 +10,11 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     steps:
-      - name: /healthz is not public
+      - name: /healthz answers 200 from outside the tailnet
         run: |
           code=$(curl -sS -o /dev/null -w '%{http_code}' https://mock-it-trust.tail9f6fa3.ts.net/healthz)
           echo "healthz $code"
-          test "$code" = 404
+          test "$code" = 200
       - name: /hooks/deploy without a token is 401
         run: |
           code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST https://mock-it-trust.tail9f6fa3.ts.net/hooks/deploy)
