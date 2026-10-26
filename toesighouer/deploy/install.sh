@@ -142,6 +142,8 @@ rm -rf "$release"
 install -d -o toesighouer -g "$ADMIN_GROUP" -m 0755 "$release"
 tar -xzf "$tarball" -C "$release"
 chown -R toesighouer:"$ADMIN_GROUP" "$release"
+# The tarball's root entry carries the mode of the build's temporary folder, which is 0700.
+chmod 0755 "$release"
 chmod 0755 "$release/toesighouer"
 ln -sfn "releases/$tag" "$ROOT/current"
 

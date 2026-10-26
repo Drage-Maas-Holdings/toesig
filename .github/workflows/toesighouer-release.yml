@@ -29,6 +29,7 @@ jobs:
           install -m 0755 target/release/toesighouer "$staging/toesighouer"
           cp -r deploy "$staging/deploy"
           install -m 0755 deploy/install.sh "$staging/install.sh"
+          chmod 0755 "$staging"
           tar -czf "${asset}.tar.gz" -C "$staging" .
           sha256sum "${asset}.tar.gz" > "${asset}.tar.gz.sha256"
           echo "ASSET=${asset}" >> "$GITHUB_ENV"
