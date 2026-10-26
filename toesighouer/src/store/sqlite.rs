@@ -9,7 +9,7 @@ use std::time::Duration;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{Sqlite, Transaction};
 
-use super::{Item, ItemName, KeyHash, Store, StoreError};
+use super::{App, AppName, Stack, Store, StoreError, TokenHash};
 
 #[derive(Clone)]
 pub struct SqliteStore {
@@ -26,6 +26,31 @@ impl From<sqlx::Error> for StoreError {
 impl From<sqlx::migrate::MigrateError> for StoreError {
     fn from(error: sqlx::migrate::MigrateError) -> Self {
         StoreError::Backend(error.to_string())
+    }
+}
+
+/// A row of `apps` before the stack text and the path are parsed.
+struct AppRow {
+    name: String,
+    repo: String,
+    account: String,
+    stack: String,
+    root: String,
+    unit: String,
+}
+
+impl TryFrom<AppRow> for App {
+    type Error = StoreError;
+
+    fn try_from(row: AppRow) -> Result<Self, Self::Error> {
+        Ok(Self {
+            name: AppName::parse(&row.name).map_err(StoreError::Backend)?,
+            repo: row.repo,
+            account: row.account,
+            stack: Stack::from_str(&row.stack).map_err(StoreError::Backend)?,
+            root: PathBuf::from(row.root),
+            unit: row.unit,
+        })
     }
 }
 
@@ -99,45 +124,36 @@ impl SqliteStore {
 }
 
 impl Store for SqliteStore {
-    async fn list_items(&self) -> Result<Vec<Item>, StoreError> {
-        Ok(sqlx::query_as!(Item, "SELECT id, name FROM items ORDER BY id")
-            .fetch_all(&self.read)
-            .await?)
-    }
-
-    async fn get_item(&self, id: i64) -> Result<Option<Item>, StoreError> {
-        Ok(sqlx::query_as!(Item, "SELECT id, name FROM items WHERE id = ?", id)
-            .fetch_optional(&self.read)
-            .await?)
-    }
-
-    async fn create_item(&self, name: &ItemName) -> Result<Item, StoreError> {
-        let name = name.as_str();
-        let id = sqlx::query_scalar!(
-            r#"INSERT INTO items (name) VALUES (?) RETURNING id AS "id!: i64""#,
-            name
+    async fn add_app(&self, app: &App, token: TokenHash) -> Result<(), StoreError> {
+        let name = app.name.as_str();
+        let root = app
+            .root
+            .to_str()
+            .ok_or_else(|| StoreError::Backend("the app's root path is not UTF-8".to_owned()))?;
+        let token = &token.0[..];
+        sqlx::query!(
+            r#"INSERT INTO apps (name, repo, account, stack, root, unit, token_hash)
+               VALUES (?, ?, ?, ?, ?, ?, ?)"#,
+            name,
+            app.repo,
+            app.account,
+            app.stack.as_str(),
+            root,
+            app.unit,
+            token
         )
-        .fetch_one(&self.write)
+        .execute(&self.write)
         .await?;
-        Ok(Item {
-            id,
-            name: name.to_owned(),
-        })
-    }
-
-    async fn add_api_key(&self, hash: KeyHash, label: &str) -> Result<(), StoreError> {
-        let hash = &hash.0[..];
-        sqlx::query!("INSERT INTO api_keys (hash, label) VALUES (?, ?)", hash, label)
-            .execute(&self.write)
-            .await?;
         Ok(())
     }
 
-    async fn has_api_key(&self, hash: KeyHash) -> Result<bool, StoreError> {
-        let hash = &hash.0[..];
-        let count = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "count!: i64" FROM api_keys WHERE hash = ?"#, hash)
-            .fetch_one(&self.read)
-            .await?;
-        Ok(count > 0)
+    async fn list_apps(&self) -> Result<Vec<App>, StoreError> {
+        let rows = sqlx::query_as!(
+            AppRow,
+            "SELECT name, repo, account, stack, root, unit FROM apps ORDER BY name"
+        )
+        .fetch_all(&self.read)
+        .await?;
+        rows.into_iter().map(App::try_from).collect()
     }
 }

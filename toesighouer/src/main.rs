@@ -1,5 +1,5 @@
-//! The command line: `serve`, `migrate`, `backup`, `key create` and `openapi`. This is the
-//! only file that picks a storage adapter.
+//! The command line: `serve`, `migrate`, `backup` and `openapi`. This is the only file that
+//! picks a storage adapter.
 
 use std::io::IsTerminal;
 use std::os::unix::fs::PermissionsExt;
@@ -11,8 +11,6 @@ use tracing_subscriber::EnvFilter;
 use utoipa::OpenApi;
 
 use toesighouer::api::{self, ApiDoc};
-use toesighouer::auth;
-use toesighouer::store::Store;
 
 #[cfg(not(feature = "sqlite"))]
 compile_error!("enable a storage adapter feature, such as `sqlite`");
@@ -46,22 +44,8 @@ enum Command {
         #[arg(long, default_value_t = 14)]
         keep: usize,
     },
-    /// Manage API keys
-    Key {
-        #[command(subcommand)]
-        command: KeyCommand,
-    },
     /// Print the OpenAPI document
     Openapi,
-}
-
-#[derive(Subcommand)]
-enum KeyCommand {
-    /// Create a key and print it once. Only its hash is stored.
-    Create {
-        #[arg(long)]
-        label: String,
-    },
 }
 
 #[tokio::main]
@@ -78,14 +62,6 @@ async fn main() -> anyhow::Result<()> {
         Command::Backup { dir, keep } => {
             let path = open(cli.database_url).await?.backup(&dir, keep).await?;
             println!("{}", path.display());
-        }
-        Command::Key {
-            command: KeyCommand::Create { label },
-        } => {
-            let store = open(cli.database_url).await?;
-            let key = auth::new_key().context("no random bytes for the key")?;
-            store.add_api_key(auth::hash_key(&key), &label).await?;
-            println!("{key}");
         }
         Command::Serve { listen } => serve(open(cli.database_url).await?, &listen).await?,
     }

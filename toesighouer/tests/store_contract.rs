@@ -3,8 +3,22 @@
 //! adapter in src/store/ has no line here.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::path::PathBuf;
+
 use toesighouer::auth;
-use toesighouer::store::{ItemName, Store};
+use toesighouer::store::{App, AppName, Stack, Store, StoreError};
+
+/// The app the end-to-end test deploys: the fixture repo on `mock-it-trust`.
+fn mock_app() -> App {
+    App {
+        name: AppName::parse("toesig-mock-app").unwrap(),
+        repo: "Drage-Maas-Holdings/toesig-mock-app".to_owned(),
+        account: "toesig-mock-app".to_owned(),
+        stack: Stack::Api,
+        root: PathBuf::from("/srv/toesig-mock-app"),
+        unit: "toesig-mock-app.service".to_owned(),
+    }
+}
 
 macro_rules! store_contract {
     ($backend:ident, $open:expr) => {
@@ -12,39 +26,33 @@ macro_rules! store_contract {
             use super::*;
 
             #[tokio::test]
-            async fn a_created_item_reads_back() {
+            async fn an_added_app_lists_without_its_hash() {
                 let (store, _guard) = $open.await;
-                let item = store
-                    .create_item(&ItemName::parse("First").unwrap())
+                let app = mock_app();
+                store
+                    .add_app(&app, auth::hash_token("deploy-token"))
                     .await
                     .unwrap();
-                assert_eq!(item.name, "First");
-                assert_eq!(store.get_item(item.id).await.unwrap(), Some(item));
+                assert_eq!(store.list_apps().await.unwrap(), vec![app]);
             }
 
             #[tokio::test]
-            async fn items_list_oldest_first_with_distinct_ids() {
+            async fn a_duplicate_name_is_refused() {
                 let (store, _guard) = $open.await;
-                let a = store.create_item(&ItemName::parse("a").unwrap()).await.unwrap();
-                let b = store.create_item(&ItemName::parse("b").unwrap()).await.unwrap();
-                assert_ne!(a.id, b.id);
-                assert_eq!(store.list_items().await.unwrap(), vec![a, b]);
-            }
-
-            #[tokio::test]
-            async fn a_missing_item_is_none() {
-                let (store, _guard) = $open.await;
-                assert_eq!(store.get_item(42).await.unwrap(), None);
-            }
-
-            #[tokio::test]
-            async fn only_a_stored_key_is_known() {
-                let (store, _guard) = $open.await;
-                let key = auth::new_key().unwrap();
-                assert!(!store.has_api_key(auth::hash_key(&key)).await.unwrap());
-                store.add_api_key(auth::hash_key(&key), "ci").await.unwrap();
-                assert!(store.has_api_key(auth::hash_key(&key)).await.unwrap());
-                assert!(!store.has_api_key(auth::hash_key("another")).await.unwrap());
+                let app = mock_app();
+                store
+                    .add_app(&app, auth::hash_token("first-token"))
+                    .await
+                    .unwrap();
+                let error = store
+                    .add_app(&app, auth::hash_token("second-token"))
+                    .await
+                    .unwrap_err();
+                assert!(
+                    matches!(error, StoreError::Duplicate(ref name) if name == "toesig-mock-app"),
+                    "got {error:?}"
+                );
+                assert_eq!(store.list_apps().await.unwrap(), vec![app]);
             }
         }
     };
