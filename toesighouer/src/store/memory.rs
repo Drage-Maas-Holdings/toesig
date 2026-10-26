@@ -25,7 +25,11 @@ impl MemoryStore {
 
 impl Store for MemoryStore {
     async fn add_app(&self, app: &App, token: TokenHash) -> Result<(), StoreError> {
-        self.lock()?.apps.push((app.clone(), token));
+        let mut inner = self.lock()?;
+        if inner.apps.iter().any(|(existing, _)| existing.name == app.name) {
+            return Err(StoreError::Duplicate(app.name.as_str().to_owned()));
+        }
+        inner.apps.push((app.clone(), token));
         Ok(())
     }
 

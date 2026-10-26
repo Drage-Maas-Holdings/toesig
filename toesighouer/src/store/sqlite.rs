@@ -131,7 +131,7 @@ impl Store for SqliteStore {
             .to_str()
             .ok_or_else(|| StoreError::Backend("the app's root path is not UTF-8".to_owned()))?;
         let token = &token.0[..];
-        sqlx::query!(
+        let result = sqlx::query!(
             r#"INSERT INTO apps (name, repo, account, stack, root, unit, token_hash)
                VALUES (?, ?, ?, ?, ?, ?, ?)"#,
             name,
@@ -143,8 +143,17 @@ impl Store for SqliteStore {
             token
         )
         .execute(&self.write)
-        .await?;
-        Ok(())
+        .await;
+        match result {
+            Ok(_) => Ok(()),
+            // The primary key on `name` refuses a second app with the same name.
+            Err(sqlx::Error::Database(error))
+                if error.is_unique_violation() && error.message().contains("apps.name") =>
+            {
+                Err(StoreError::Duplicate(name.to_owned()))
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 
     async fn list_apps(&self) -> Result<Vec<App>, StoreError> {
