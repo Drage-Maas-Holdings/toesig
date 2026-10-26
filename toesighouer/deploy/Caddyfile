@@ -1,0 +1,5 @@
+# Replace the host name. Caddy ends TLS and proxies to the app's Unix socket. The app
+# compresses its own responses, so there is no encode directive.
+api.example.co.za {
+	reverse_proxy unix//run/toesighouer/toesighouer.sock
+}

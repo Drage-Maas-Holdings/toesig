@@ -1,0 +1,7 @@
+//! toesighouer, a standalone JSON API. The routes are in `api`, and storage sits behind
+//! `store::Store`, so no handler names a database.
+
+pub mod api;
+pub mod auth;
+pub mod error;
+pub mod store;

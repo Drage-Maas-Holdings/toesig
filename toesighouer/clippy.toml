@@ -1,0 +1,3 @@
+# Unit tests inside src/ may unwrap. The lints in Cargo.toml deny it everywhere else.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
