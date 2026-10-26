@@ -15,6 +15,7 @@ OUT OF SCOPE
 - 26 October 2026 | #12 | Rolling data back on a rollback. | A deploy never rolls data back.
 - 26 October 2026 | #12 | Toesighouer deploying itself through its own webhook. | Upgrades go through its inbox folder.
 - 26 October 2026 | #12 | Caddy certificates on machines that only the tailnet reaches. | Tailscale ends TLS on mock-it-trust.
+- 27 October 2026 | #12 | Getting Worker pushes past ntfy.sh's 429 for shared Cloudflare IP addresses. | Worker bug #21.
 DECISIONS
 - 26 October 2026 | - | Toesighouer is designed and built in this repo, in `toesighouer/`, from `TOESIGHOUER.md`. It comes before the SEO, Classic and Standalone API tests in `ds-poc`, which deploy through it. | Moved here from app 3 of `ds-poc/APPS.md` and from `prompts/default-stack.md`.
 NOTES
