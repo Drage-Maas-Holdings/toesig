@@ -9,5 +9,6 @@ OUT OF SCOPE
 - 20 October 2026 | #1 | The SSH section that will replace the "Status Page" button, and public status pages. | Later issue.
 - 20 October 2026 | #1 | Multiple users and accounts. | Personal use only.
 DECISIONS
+- 26 October 2026 | - | Toesighouer is designed and built in this repo, in `toesighouer/`, from `TOESIGHOUER.md`. It comes before the SEO, Classic, Standalone API and TUI tests in `ds-poc`, which deploy through it. | Moved here from app 3 of `ds-poc/APPS.md` and from `prompts/default-stack.md`.
 NOTES
 - 20 October 2026 | #1 | The free Workers plan allows 5 cron triggers per account, shared with other Workers. | Check before the first deploy.

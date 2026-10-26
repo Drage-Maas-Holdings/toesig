@@ -1,6 +1,6 @@
 # Toesig design
 
-Toesig is a personal monitoring tool. The part built now is an uptime monitor. A Cloudflare Worker checks HTTP(S) monitors every minute, stores the results in D1 and sends ntfy push notifications. A Tauri desktop app shows and manages the monitors, laid out like Uptime Kuma (`uptime-kuma-ref.jpeg`). Later issues add features to the same Worker and app. The fuller design agreed on 14 October 2026 (SDK, error tracking, incidents) is under "Planned full design" at the end and is not built.
+Toesig is a personal monitoring tool. The part built now is an uptime monitor. A Cloudflare Worker checks HTTP(S) monitors every minute, stores the results in D1 and sends ntfy push notifications. A Tauri desktop app shows and manages the monitors, laid out like Uptime Kuma (`uptime-kuma-ref.jpeg`). Later issues add features to the same Worker and app. The fuller design agreed on 14 October 2026 (SDK, error tracking, incidents) is under "Planned full design" at the end and is not built. Toesighouer, the part that runs on every production server, has its own design in `TOESIGHOUER.md`.
 
 ## Layout
 

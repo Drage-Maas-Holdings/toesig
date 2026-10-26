@@ -130,6 +130,10 @@ Open Toesig from the launcher. It opens on Settings the first time. Enter the Wo
 
 The sections below describe the full platform. None of it is built yet.
 
+### Toesighouer
+
+Toesighouer is the part of Toesig that runs on every production server. It receives the deploy webhook for every stack, keeps the server's audit and event log on the server, and sends this Worker health and alert signals only. The server stacks in the configs repo deploy through it, so it is built before them. [`TOESIGHOUER.md`](./TOESIGHOUER.md) has its design and open questions.
+
 ### Lightweight Application Monitoring
 
 A lightweight, self-hosted-feeling monitoring platform for tracking application errors, service uptime, and database health across personal projects — without the complexity or overhead of traditional observability stacks.
