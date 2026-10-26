@@ -1,0 +1,207 @@
+# Toesighouer runbook
+
+Toesighouer receives the deploy webhook for the apps on a server, holds their deploy tokens and
+keeps each app's releases beside one `current` link. It runs unprivileged as the `toesighouer`
+account, listens on a Unix socket, and upgrades itself from a folder of release tarballs.
+`../TOESIGHOUER.md` is the design.
+
+A person runs the root steps, marked "Run by a person". An agent does releases, upgrades,
+`status`, `app list` and log reading, and never runs as root.
+
+## What is on the server?
+
+| Path | What it holds |
+| --- | --- |
+| `/srv/toesighouer/current` | A link to the release in use, such as `releases/toesighouer-v0.2.0` |
+| `/srv/toesighouer/releases/<tag>/` | One release: the binary, `deploy/` and `install.sh` |
+| `/srv/toesighouer/data/toesighouer.db` | The app rows and token hashes, in WAL mode |
+| `/srv/toesighouer/backups/` | Database copies, made before each upgrade |
+| `/srv/toesighouer/upgrade/` | The upgrade inbox, writable by the `toesighouer-admin` group |
+| `/etc/toesighouer/env` | `DATABASE_URL`, `LISTEN`, `BACKUP_DIR` and `RUST_LOG` |
+| `/etc/toesighouer/<app>/github-token` | The app repo's read-only GitHub token, root only |
+| `/var/spool/toesighouer/<app>/` | The app's request files, one to start each deploy |
+
+The last five releases stay. A deploy and an upgrade never roll the database back.
+
+## How do I tag a release?
+
+Bump `version` in `toesighouer/Cargo.toml`, commit it, then tag the commit and push the tag. No
+root is needed.
+
+```bash
+git tag -a toesighouer-v0.2.0 -m "Toesighouer 0.2.0"
+git push origin toesighouer-v0.2.0
+```
+
+`.github/workflows/toesighouer-release.yml` builds `toesighouer/` from `Cargo.lock` and
+publishes two assets on the GitHub release: `toesighouer-v0.2.0.tar.gz` and
+`toesighouer-v0.2.0.tar.gz.sha256`.
+
+## How do I install it for the first time?
+
+Run by a person, as root. Copy both release assets to the server and unpack `install.sh` from
+the tarball beside them:
+
+```bash
+tar -xzf toesighouer-v0.2.0.tar.gz ./install.sh
+sudo ./install.sh toesighouer-v0.2.0.tar.gz toesighouer-v0.2.0.tar.gz.sha256 \
+    --admin pjmaas --host toesighouer.example.co.za
+```
+
+Use `--http-port PORT` instead of `--host HOST` on a machine behind Tailscale, where Tailscale
+ends TLS and Caddy serves plain HTTP on a local port.
+
+The script checks the checksum, creates the `toesighouer` account, the `toesighouer` group and
+the `toesighouer-admin` group, adds `caddy` to `toesighouer` and the admin account to
+`toesighouer-admin`, and creates the folders in the table above. It unpacks the release, points
+`current` at it, writes `/etc/toesighouer/env`, runs `migrate` with `?mode=rwc`, installs every
+unit from the tarball's `deploy/`, writes a Caddy site block, and enables `toesighouer.service`,
+`toesighouer-upgrade.path` and `toesighouer-backup.timer`.
+
+Check it answers:
+
+```bash
+curl https://toesighouer.example.co.za/healthz
+```
+
+A second run of `install.sh` changes nothing and points to the upgrade inbox. Log out and back in
+after the first install, so the new group membership applies.
+
+## How do I upgrade it?
+
+Copy a release tarball and its checksum file into the inbox. A member of `toesighouer-admin` can
+do this without root.
+
+```bash
+cp toesighouer-v0.3.0.tar.gz toesighouer-v0.3.0.tar.gz.sha256 /srv/toesighouer/upgrade/
+```
+
+`toesighouer-upgrade.path` starts `toesighouer upgrade`, which checks the checksum, unpacks the
+release into `/srv/toesighouer/releases/toesighouer-v0.3.0/`, runs the new binary's `backup` and
+then `migrate`, points `current` at the release, keeps the five newest releases and leaves a
+`switched` marker. `ExecStartPost=+` then restarts `toesighouer.service` only when the marker
+exists.
+
+Check the result:
+
+```bash
+export DATABASE_URL=sqlite:/srv/toesighouer/data/toesighouer.db
+/srv/toesighouer/current/toesighouer status --json
+journalctl -u toesighouer-upgrade
+```
+
+A bad checksum leaves `current` where it was and empties the inbox. Fix the tarball or its
+checksum file and copy the pair again. Drop in one release at a time, and copy the tarball and
+its `.sha256` file together.
+
+## How do I roll back?
+
+The release switch is yours to make as a member of `toesighouer-admin`. The restart is a root
+step. A deploy never rolls data back.
+
+```bash
+ls -1 /srv/toesighouer/releases
+ln -sfn releases/toesighouer-v0.2.0 /srv/toesighouer/current
+```
+
+Run by a person, as root:
+
+```bash
+sudo systemctl restart toesighouer.service
+```
+
+If the release you left migrated the database, restore the backup in `/srv/toesighouer/backups/`.
+Run by a person, as root:
+
+```bash
+sudo systemctl stop toesighouer.service
+sudo cp /srv/toesighouer/backups/backup-<time>.db /srv/toesighouer/data/toesighouer.db
+sudo rm -f /srv/toesighouer/data/toesighouer.db-wal /srv/toesighouer/data/toesighouer.db-shm
+sudo systemctl start toesighouer.service
+```
+
+## How do I add an app?
+
+Run by a person, as root. Put the repo's read-only GitHub token in a file only root reads, such
+as `/root/demo-github-token`, then register the app:
+
+```bash
+sudo env DATABASE_URL=sqlite:/srv/toesighouer/data/toesighouer.db \
+    /srv/toesighouer/current/toesighouer app add \
+    --name demo --repo Drage-Maas-Holdings/demo --account deploy --stack api \
+    --root /srv/demo --unit demo.service --github-token-file /root/demo-github-token
+```
+
+It prints the deploy token once, and never again. Store it as the repo's
+`TOESIGHOUER_DEPLOY_TOKEN` secret, which the repo's CI sends as
+`Authorization: Bearer <token>` to `POST https://<host>/hooks/deploy`. It also writes the app's
+spool folder, its mode 600 token file and its systemd drop-in, and starts its path unit.
+
+The app's account must already exist, with its own folders and unit. `--stack` is `seo`,
+`classic` or `api`, and it decides the steps a deploy runs.
+
+## How do I remove an app?
+
+Run by a person, as root:
+
+```bash
+sudo env DATABASE_URL=sqlite:/srv/toesighouer/data/toesighouer.db \
+    /srv/toesighouer/current/toesighouer app remove demo
+```
+
+It removes the row, the spool folder, the token file and the drop-in, and stops the path unit.
+The app's old token then gets a 401.
+
+## How do I run the Funnel test?
+
+This is the end-to-end test on the `mock-it-trust` container. `../TOESIGHOUER.md` has the rules
+under "Testing without a public IP". The fixture and the full walk-through are #18 and #19.
+
+Inside the container, install Toesighouer with `--http-port <port>`. Then check that Tailscale
+exposes only the webhook path, and that other paths get a 404 from outside the tailnet.
+
+Run by a person, as root on the container:
+
+```bash
+tailscale funnel --bg --set-path /hooks/deploy http://127.0.0.1:<port>
+tailscale funnel status
+```
+
+Call the webhook from outside the tailnet with a test deploy token, never a real server's
+token:
+
+```bash
+curl -sS -o /dev/null -w '%{http_code}\n' -X POST \
+    https://mock-it-trust.tail9f6fa3.ts.net/hooks/deploy \
+    -H "Authorization: Bearer $TEST_DEPLOY_TOKEN"
+```
+
+The answer is 202 for the test token and 401 for a wrong token or none. Run by a person, as root
+on the container, when the test is done:
+
+```bash
+tailscale funnel reset
+```
+
+## How do I read the logs?
+
+journald holds everything, and an agent reads it without root. If your account is refused, a
+person adds it to the `systemd-journal` group.
+
+```bash
+journalctl -u toesighouer.service          # the API and the webhook
+journalctl -u toesighouer-upgrade          # the last upgrade, and why it stopped
+journalctl -u toesighouer-backup           # the nightly database copy
+journalctl -u toesighouer-deploy@demo      # one app's deploy job
+journalctl -u caddy                        # the proxy and its certificates
+```
+
+`status --json` prints the tag `current` points at and the number of registered apps:
+
+```bash
+export DATABASE_URL=sqlite:/srv/toesighouer/data/toesighouer.db
+/srv/toesighouer/current/toesighouer status --json
+# {"tag":"toesighouer-v0.2.0","apps":2}
+```
+
+`app list --json` prints the registered apps, without their token hashes.
