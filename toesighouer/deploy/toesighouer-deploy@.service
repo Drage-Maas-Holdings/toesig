@@ -5,3 +5,5 @@ Description=Deploy %i
 Type=oneshot
 RuntimeDirectory=toesighouer-deploy/%i
 RuntimeDirectoryMode=0700
+ExecStart=/srv/toesighouer/current/toesighouer deploy %i
+ExecStartPost=+/bin/sh -c 'test -e "$RUNTIME_DIRECTORY/switched" && systemctl restart "$TOESIGHOUER_UNIT" || true'

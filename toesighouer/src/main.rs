@@ -5,6 +5,7 @@ use std::io::{IsTerminal, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{ExitCode, Stdio};
+use std::str::FromStr;
 
 use anyhow::Context;
 use clap::{Args, Parser, Subcommand};
@@ -14,6 +15,8 @@ use utoipa::OpenApi;
 use toesighouer::admin::{self, AdminError, Paths};
 use toesighouer::api::{self, ApiDoc};
 use toesighouer::auth;
+use toesighouer::deploy;
+use toesighouer::github;
 use toesighouer::store::{App, AppName, Stack, Store, StoreError, TokenHash};
 
 /// The program that manages systemd units, and the stand-in a test puts in its place.
@@ -63,6 +66,12 @@ enum Command {
         dir: PathBuf,
         #[arg(long, default_value_t = 14)]
         keep: usize,
+    },
+    /// Run one deploy for APP from the settings its systemd unit passes in
+    #[command(after_help = "Example:\n  toesighouer deploy demo")]
+    Deploy {
+        /// The app's name, as `app add` registered it
+        app: AppName,
     },
     /// Print the OpenAPI document
     #[command(after_help = "Example:\n  toesighouer openapi > openapi.json")]
@@ -189,6 +198,9 @@ async fn main() -> ExitCode {
 
 /// The line a failure ends with, saying what to do next.
 fn next_step(error: &anyhow::Error) -> String {
+    if let Some(deploy) = error.downcast_ref::<deploy::DeployError>() {
+        return deploy.next_step();
+    }
     match error.downcast_ref::<AdminError>() {
         Some(admin) => admin.next_step(),
         None => "read the reason above, fix it, then run the command again".to_owned(),
@@ -203,6 +215,7 @@ async fn run(cli: Cli) -> anyhow::Result<()> {
             let path = open(cli.database_url).await?.backup(&dir, keep).await?;
             println!("{}", path.display());
         }
+        Command::Deploy { app } => run_deploy(&app).await?,
         Command::Serve { listen, spool } => serve(open(cli.database_url).await?, &listen, spool).await?,
         Command::App { command } => app(cli.database_url, command).await?,
     }
@@ -262,6 +275,46 @@ async fn app(url: Option<String>, command: AppCommand) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Runs one deploy for `app`, with the repo token systemd passes in as a credential.
+async fn run_deploy(app: &AppName) -> anyhow::Result<()> {
+    let config = deploy_config(app)?;
+    let directory = std::env::var("CREDENTIALS_DIRECTORY")
+        .context("set CREDENTIALS_DIRECTORY, which systemd sets from LoadCredential=")?;
+    let token_file = Path::new(&directory).join("github-token");
+    let token = std::fs::read_to_string(&token_file).with_context(|| format!("read {}", token_file.display()))?;
+    let source = github::GitHub::new(token.trim().to_owned())?;
+    match deploy::run(&config, &source).await? {
+        deploy::Outcome::Deployed(tag) => tracing::info!("deployed {tag}"),
+        deploy::Outcome::AlreadyCurrent => {}
+    }
+    Ok(())
+}
+
+/// The app's settings, from the environment its systemd drop-in sets. The command runs as the
+/// app's account, so it never reads the database.
+fn deploy_config(app: &AppName) -> anyhow::Result<deploy::Config> {
+    let var = |name: &str| {
+        std::env::var(name).with_context(|| format!("set {name}, or run this through the app's systemd unit"))
+    };
+    let configured = AppName::parse(&var("TOESIGHOUER_APP")?).map_err(anyhow::Error::msg)?;
+    anyhow::ensure!(
+        &configured == app,
+        "TOESIGHOUER_APP names {} but the command names {}",
+        configured.as_str(),
+        app.as_str()
+    );
+    let stack = Stack::from_str(&var("TOESIGHOUER_STACK")?).map_err(anyhow::Error::msg)?;
+    Ok(deploy::Config {
+        app: app.clone(),
+        repo: var("TOESIGHOUER_REPO")?,
+        stack,
+        root: PathBuf::from(var("TOESIGHOUER_ROOT")?),
+        spool: PathBuf::from(var("TOESIGHOUER_SPOOL")?).join(app.as_str()),
+        runtime: PathBuf::from(var("RUNTIME_DIRECTORY")?),
+        path: std::env::var_os("PATH").context("set PATH, which systemd gives every unit")?,
+    })
 }
 
 /// The store `app add` writes through. As root the row write runs as `toesighouer`, through
