@@ -25,11 +25,11 @@ toesighouer is a Standalone API: a JSON API in Rust, made with the `api-stack` s
 Everything that compiles runs through the heavy test queue, never directly.
 
 ```bash
-test-queue submit heavy 'make lint && make test'
-test-queue submit heavy 'make deny'
-test-queue submit heavy "make sqlx-prepare OUT=$PWD"   # after a query or migration change
-test-queue submit heavy "make openapi OUT=$PWD"        # after a route or schema change
-test-queue submit heavy 'make bundle'                  # a release build in ~/bundles/toesighouer/
+test-queue submit heavy 'cd toesighouer && make lint && make test'
+test-queue submit heavy 'cd toesighouer && make deny'
+test-queue submit heavy 'cd toesighouer && make sqlx-prepare OUT=$PWD'   # after a query or migration change
+test-queue submit heavy 'cd toesighouer && make openapi OUT=$PWD'        # after a route or schema change
+test-queue submit heavy 'cd toesighouer && make bundle'                  # a release build in ~/bundles/toesighouer/
 make dev                                               # serve the bundle at https://runner.tail9f6fa3.ts.net:8104
 make check-stack                                       # reads files only
 ```
