@@ -1,0 +1,70 @@
+//! The command line, run as the real binary against a temporary SQLite file.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::path::PathBuf;
+
+use assert_cmd::Command;
+
+use toesighouer::auth;
+use toesighouer::store::sqlite::SqliteStore;
+use toesighouer::store::{App, AppName, Stack, Store};
+
+/// An app called `demo`, with the fields a test needs.
+fn demo() -> App {
+    App {
+        name: AppName::parse("demo").unwrap(),
+        repo: "Drage-Maas-Holdings/demo".to_owned(),
+        account: "demo".to_owned(),
+        stack: Stack::Api,
+        root: PathBuf::from("/srv/demo"),
+        unit: "demo.service".to_owned(),
+    }
+}
+
+/// A migrated database holding `demo`, and its URL.
+async fn database_with_demo() -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("sqlite:{}?mode=rwc", dir.path().join("test.db").display());
+    let store = SqliteStore::open(&url).await.unwrap();
+    store.migrate().await.unwrap();
+    store.add_app(&demo(), auth::hash_token("deploy-token")).await.unwrap();
+    (dir, url)
+}
+
+#[tokio::test]
+async fn app_list_json_has_no_hash() {
+    let (_dir, url) = database_with_demo().await;
+    let output = Command::cargo_bin("toesighouer")
+        .unwrap()
+        .env("DATABASE_URL", &url)
+        .args(["app", "list", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let apps: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(apps.len(), 1, "one app is registered");
+    let mut keys: Vec<&str> = apps[0].as_object().unwrap().keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["account", "name", "repo", "root", "stack", "unit"]);
+    assert_eq!(apps[0]["name"], "demo");
+    assert_eq!(apps[0]["stack"], "api");
+}
+
+#[tokio::test]
+async fn errors_end_with_a_next_step() {
+    let (_dir, url) = database_with_demo().await;
+    let output = Command::cargo_bin("toesighouer")
+        .unwrap()
+        .env("DATABASE_URL", &url)
+        .args(["app", "remove", "nosuch"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "removing an unknown app fails");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let last = stderr.lines().last().unwrap_or_default();
+    assert!(last.starts_with("Next:"), "stderr: {stderr}");
+}

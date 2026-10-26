@@ -57,6 +57,14 @@ impl AppName {
     }
 }
 
+impl FromStr for AppName {
+    type Err = String;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        Self::parse(raw)
+    }
+}
+
 /// The stack an app runs on, which decides the steps its deploy job runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

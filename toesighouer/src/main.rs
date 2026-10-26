@@ -1,16 +1,26 @@
-//! The command line: `serve`, `migrate`, `backup` and `openapi`. This is the only file that
-//! picks a storage adapter.
+//! The command line: `serve`, `migrate`, `backup`, `openapi` and `app`. This is the only file
+//! that picks a storage adapter, and the only one that adds the next step to an error.
 
-use std::io::IsTerminal;
+use std::io::{IsTerminal, Read};
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::{ExitCode, Stdio};
 
 use anyhow::Context;
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use tracing_subscriber::EnvFilter;
 use utoipa::OpenApi;
 
+use toesighouer::admin::{self, AdminError, Paths};
 use toesighouer::api::{self, ApiDoc};
+use toesighouer::auth;
+use toesighouer::store::{App, AppName, Stack, Store, StoreError, TokenHash};
+
+/// The program that manages systemd units, and the stand-in a test puts in its place.
+const SYSTEMCTL: &str = "systemctl";
+/// The account Toesighouer runs as. It owns each app's spool folder because it writes the
+/// request files.
+const SERVICE_ACCOUNT: &str = "toesighouer";
 
 #[cfg(not(feature = "sqlite"))]
 compile_error!("enable a storage adapter feature, such as `sqlite`");
@@ -19,7 +29,11 @@ compile_error!("enable a storage adapter feature, such as `sqlite`");
 use toesighouer::store::sqlite::SqliteStore as AppStore;
 
 #[derive(Parser)]
-#[command(version, about = "toesighouer API")]
+#[command(
+    version,
+    about = "toesighouer API",
+    after_help = "Example:\n  toesighouer app list --json"
+)]
 struct Cli {
     /// The database as a sqlx URL, such as sqlite:/srv/toesighouer/data/toesighouer.db
     #[arg(long, env = "DATABASE_URL", global = true)]
@@ -31,6 +45,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Serve the API on LISTEN: host:port, or unix:/path/to.sock behind Caddy
+    #[command(after_help = "Example:\n  toesighouer serve --listen 127.0.0.1:8104")]
     Serve {
         #[arg(long, env = "LISTEN")]
         listen: String,
@@ -39,8 +54,10 @@ enum Command {
         spool: PathBuf,
     },
     /// Apply the migrations the binary carries
+    #[command(after_help = "Example:\n  toesighouer migrate")]
     Migrate,
     /// Copy the database into BACKUP_DIR and keep the newest KEEP copies
+    #[command(after_help = "Example:\n  toesighouer backup --dir /srv/toesighouer/backups --keep 14")]
     Backup {
         #[arg(long, env = "BACKUP_DIR")]
         dir: PathBuf,
@@ -48,17 +65,137 @@ enum Command {
         keep: usize,
     },
     /// Print the OpenAPI document
+    #[command(after_help = "Example:\n  toesighouer openapi > openapi.json")]
     Openapi,
+    /// Register, list and remove the apps on this server
+    #[command(after_help = "Example:\n  toesighouer app list --json")]
+    App {
+        #[command(subcommand)]
+        command: AppCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum AppCommand {
+    /// Register an app, print its deploy token once and start its deploy path unit
+    #[command(
+        after_help = "Example:\n  toesighouer app add --name demo --repo Drage-Maas-Holdings/demo \\\n    --account deploy --stack api --root /srv/demo --unit demo.service \\\n    --github-token-file github-token"
+    )]
+    Add(AddArgs),
+    /// Remove an app and every file `app add` wrote for it
+    #[command(after_help = "Example:\n  toesighouer app remove demo")]
+    Remove {
+        /// The app's name
+        name: AppName,
+        #[command(flatten)]
+        paths: Paths,
+    },
+    /// List every registered app
+    #[command(after_help = "Example:\n  toesighouer app list --json")]
+    List {
+        /// Print the apps as JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Write an app row as the toesighouer account, so no database file belongs to root
+    #[command(hide = true)]
+    StoreAdd(StoreAddArgs),
+}
+
+/// What `app add` takes from the person who runs it.
+#[derive(Args)]
+struct AddArgs {
+    #[command(flatten)]
+    fields: AppFields,
+    /// The file holding the repo's read-only GitHub token
+    #[arg(long)]
+    github_token_file: PathBuf,
+    #[command(flatten)]
+    paths: Paths,
+}
+
+/// The fields that describe an app, shared by `app add` and the hidden `app store-add`.
+#[derive(Args)]
+struct AppFields {
+    /// The app's name, which is also its spool folder
+    #[arg(long)]
+    name: AppName,
+    /// The GitHub repo, such as Drage-Maas-Holdings/demo
+    #[arg(long)]
+    repo: String,
+    /// The Linux account the app's deploy job runs as
+    #[arg(long)]
+    account: String,
+    /// The stack whose steps a deploy runs: seo, classic or api
+    #[arg(long)]
+    stack: Stack,
+    /// The app's root folder on this server
+    #[arg(long)]
+    root: PathBuf,
+    /// The systemd unit a deploy restarts
+    #[arg(long)]
+    unit: String,
+}
+
+impl AppFields {
+    fn app(&self) -> App {
+        App {
+            name: self.name.clone(),
+            repo: self.repo.clone(),
+            account: self.account.clone(),
+            stack: self.stack,
+            root: self.root.clone(),
+            unit: self.unit.clone(),
+        }
+    }
+}
+
+/// The hidden half of `app add`: the row the `toesighouer` account writes, with the token hash
+/// on stdin so it never appears in the process list.
+#[derive(Args)]
+struct StoreAddArgs {
+    #[command(flatten)]
+    fields: AppFields,
 }
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> ExitCode {
     tracing_subscriber::fmt()
         .with_ansi(std::io::stderr().is_terminal())
         .with_writer(std::io::stderr)
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
         .init();
-    let cli = Cli::parse();
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(error) => {
+            let _ = error.print();
+            if !error.use_stderr() {
+                // `--help` and `--version` are not failures.
+                return ExitCode::SUCCESS;
+            }
+            eprintln!("Next: run `toesighouer --help` to see the commands");
+            return ExitCode::FAILURE;
+        }
+    };
+    match run(cli).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error:#}");
+            eprintln!("Next: {}", next_step(&error));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The line a failure ends with, saying what to do next.
+fn next_step(error: &anyhow::Error) -> String {
+    match error.downcast_ref::<AdminError>() {
+        Some(admin) => admin.next_step(),
+        None => "read the reason above, fix it, then run the command again".to_owned(),
+    }
+}
+
+async fn run(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         Command::Openapi => println!("{}", ApiDoc::openapi().to_pretty_json()?),
         Command::Migrate => open(cli.database_url).await?.migrate().await?,
@@ -67,8 +204,155 @@ async fn main() -> anyhow::Result<()> {
             println!("{}", path.display());
         }
         Command::Serve { listen, spool } => serve(open(cli.database_url).await?, &listen, spool).await?,
+        Command::App { command } => app(cli.database_url, command).await?,
     }
     Ok(())
+}
+
+/// The `app` subcommands.
+async fn app(url: Option<String>, command: AppCommand) -> anyhow::Result<()> {
+    match command {
+        AppCommand::Add(args) => {
+            let store = AdminStore {
+                inner: open(url.clone()).await?,
+                database_url: url,
+                as_toesighouer: is_root(),
+            };
+            let token = admin::add(
+                &store,
+                &args.paths,
+                &args.fields.app(),
+                &args.github_token_file,
+                Path::new(SYSTEMCTL),
+                SERVICE_ACCOUNT,
+            )
+            .await?;
+            println!("{token}");
+        }
+        AppCommand::Remove { name, paths } => {
+            let store = open(url).await?;
+            admin::remove(&store, &paths, &name, Path::new(SYSTEMCTL)).await?;
+        }
+        AppCommand::List { json } => {
+            let store = open(url).await?;
+            let apps = store.list_apps().await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&apps)?);
+            } else {
+                println!("NAME\tSTACK\tACCOUNT\tROOT\tUNIT\tREPO");
+                for app in &apps {
+                    println!(
+                        "{}\t{}\t{}\t{}\t{}\t{}",
+                        app.name.as_str(),
+                        app.stack.as_str(),
+                        app.account,
+                        app.root.display(),
+                        app.unit,
+                        app.repo
+                    );
+                }
+            }
+        }
+        AppCommand::StoreAdd(args) => {
+            let store = open(url).await?;
+            let mut hash = String::new();
+            std::io::stdin().read_to_string(&mut hash)?;
+            let hash = auth::parse_hash(hash.trim()).map_err(anyhow::Error::msg)?;
+            store.add_app(&args.fields.app(), hash).await?;
+        }
+    }
+    Ok(())
+}
+
+/// The store `app add` writes through. As root the row write runs as `toesighouer`, through
+/// this binary's hidden `app store-add`, so the database and its WAL files never belong to
+/// root.
+#[derive(Clone)]
+struct AdminStore {
+    inner: AppStore,
+    database_url: Option<String>,
+    as_toesighouer: bool,
+}
+
+impl Store for AdminStore {
+    async fn add_app(&self, app: &App, token: TokenHash) -> Result<(), StoreError> {
+        if !self.as_toesighouer {
+            return self.inner.add_app(app, token).await;
+        }
+        let exe = std::env::current_exe().map_err(store_error)?;
+        let root = app
+            .root
+            .to_str()
+            .ok_or_else(|| StoreError::Backend("the app's root path is not UTF-8".to_owned()))?;
+        let mut command = std::process::Command::new("runuser");
+        command
+            .args(["-u", "toesighouer", "--"])
+            .arg(exe)
+            .args(["app", "store-add"]);
+        if let Some(url) = &self.database_url {
+            command.arg("--database-url").arg(url);
+        }
+        command.args([
+            "--name",
+            app.name.as_str(),
+            "--repo",
+            &app.repo,
+            "--account",
+            &app.account,
+            "--stack",
+            app.stack.as_str(),
+            "--root",
+            root,
+            "--unit",
+            &app.unit,
+        ]);
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(store_error)?;
+        {
+            use std::io::Write;
+            let stdin = child
+                .stdin
+                .as_mut()
+                .ok_or_else(|| StoreError::Backend("cannot write to app store-add".to_owned()))?;
+            stdin.write_all(auth::hash_hex(token).as_bytes()).map_err(store_error)?;
+        }
+        let status = child.wait().map_err(store_error)?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(StoreError::Backend(format!("app store-add failed: {status}")))
+        }
+    }
+
+    async fn list_apps(&self) -> Result<Vec<App>, StoreError> {
+        self.inner.list_apps().await
+    }
+
+    async fn remove_app(&self, name: &AppName) -> Result<(), StoreError> {
+        self.inner.remove_app(name).await
+    }
+
+    async fn token_hashes(&self) -> Result<Vec<(AppName, TokenHash)>, StoreError> {
+        self.inner.token_hashes().await
+    }
+}
+
+fn store_error(error: std::io::Error) -> StoreError {
+    StoreError::Backend(error.to_string())
+}
+
+/// Whether the command runs as root, which decides if the row write needs `runuser`.
+fn is_root() -> bool {
+    std::process::Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .and_then(|text| text.trim().parse::<u32>().ok())
+        == Some(0)
 }
 
 async fn open(url: Option<String>) -> anyhow::Result<AppStore> {
@@ -116,5 +400,34 @@ async fn shutdown() {
     tokio::select! {
         () = interrupt => {},
         () = terminate => {},
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    /// Every visible command's help ends with an example, so an agent can copy it.
+    #[test]
+    fn every_subcommand_has_an_example() {
+        fn check(command: &mut clap::Command, path: String) {
+            if command.is_hide_set() {
+                return;
+            }
+            // `help` is clap's own subcommand, not one of toesighouer's.
+            if command.get_name() == "help" {
+                return;
+            }
+            let help = command.render_long_help().to_string();
+            assert!(help.contains("Example:"), "{path} has no Example: block:\n{help}");
+            let names: Vec<String> = command.get_subcommands().map(|sub| sub.get_name().to_owned()).collect();
+            for name in names {
+                let sub = command.find_subcommand_mut(&name).unwrap();
+                check(sub, format!("{path} {name}"));
+            }
+        }
+        check(&mut Cli::command(), "toesighouer".to_owned());
     }
 }

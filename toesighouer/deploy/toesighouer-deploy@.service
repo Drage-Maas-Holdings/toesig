@@ -1,0 +1,7 @@
+[Unit]
+Description=Deploy %i
+
+[Service]
+Type=oneshot
+RuntimeDirectory=toesighouer-deploy/%i
+RuntimeDirectoryMode=0700
