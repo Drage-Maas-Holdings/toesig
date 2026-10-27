@@ -78,12 +78,18 @@ after the first install, so the new group membership applies.
 
 ## How do I upgrade it?
 
-Copy a release tarball and its checksum file into the inbox. A member of `toesighouer-admin` can
-do this without root.
+Copy a release tarball and its checksum file into the inbox, the tarball first and the `.sha256`
+file last. A member of `toesighouer-admin` can do this without root.
 
 ```bash
-cp toesighouer-v0.3.0.tar.gz toesighouer-v0.3.0.tar.gz.sha256 /srv/toesighouer/upgrade/
+cp toesighouer-v0.3.0.tar.gz /srv/toesighouer/upgrade/
+cp toesighouer-v0.3.0.tar.gz.sha256 /srv/toesighouer/upgrade/
 ```
+
+The order matters. `toesighouer-upgrade.path` waits for a `.sha256` file
+(`PathExistsGlob=/srv/toesighouer/upgrade/*.sha256`), so the upgrade starts only when the checksum
+arrives. With one command for both files, the upgrade could start while the tarball is still being
+copied.
 
 `toesighouer-upgrade.path` starts `toesighouer upgrade`, which checks the checksum, unpacks the
 release into `/srv/toesighouer/releases/toesighouer-v0.3.0/`, runs the new binary's `backup` and
@@ -109,6 +115,10 @@ install -m 0644 toesighouer-upgrade.service /etc/systemd/system/   # name each c
 systemctl daemon-reload
 ```
 
+The release that changed `toesighouer-upgrade.path` from `DirectoryNotEmpty=` to `PathExistsGlob=`
+needs this too. Install `toesighouer-upgrade.path` as above, then run
+`systemctl daemon-reload` and `systemctl restart toesighouer-upgrade.path`.
+
 A bad checksum leaves `current` where it was and empties the inbox. Fix the tarball or its
 checksum file and copy the pair again. Drop in one release at a time, and copy the tarball and
 its `.sha256` file together.
@@ -116,13 +126,21 @@ its `.sha256` file together.
 ## How do I roll back?
 
 A rollback drops an earlier release's tarball into the same inbox as an upgrade. Download the
-tarball and its checksum file from the GitHub release and put them in the inbox. A member of
+tarball and its checksum file on a machine where `gh` is signed in, such as the laptop or `runner`.
+The server has no `gh` login.
+
+```bash
+gh release download toesighouer-v0.2.0 --repo Drage-Maas-Holdings/toesig \
+    --pattern 'toesighouer-v0.2.0.tar.gz' --pattern 'toesighouer-v0.2.0.tar.gz.sha256'
+scp toesighouer-v0.2.0.tar.gz toesighouer-v0.2.0.tar.gz.sha256 <admin>@<server>:
+```
+
+Then, on the server, copy the tarball and then the `.sha256` file into the inbox. A member of
 `toesighouer-admin` can do this without root.
 
 ```bash
-gh release download toesighouer-v0.2.0 --repo <owner>/<repo> \
-    --pattern 'toesighouer-v0.2.0.tar.gz' --pattern 'toesighouer-v0.2.0.tar.gz.sha256' \
-    --dir /srv/toesighouer/upgrade
+cp toesighouer-v0.2.0.tar.gz /srv/toesighouer/upgrade/
+cp toesighouer-v0.2.0.tar.gz.sha256 /srv/toesighouer/upgrade/
 ```
 
 An older release refuses to start against a database that a newer release migrated. The upgrade
@@ -151,6 +169,16 @@ Then restart the app's unit. Run by a person, as root:
 
 ```bash
 sudo systemctl restart <unit>
+```
+
+The next webhook call deploys the latest release again and undoes this rollback. To keep the
+rollback, stop the app's path unit until a fixed release is out, then start it again. Run by a
+person, as root:
+
+```bash
+sudo systemctl stop toesighouer-deploy@<app>.path
+# after the fixed release is out
+sudo systemctl start toesighouer-deploy@<app>.path
 ```
 
 ## How do I add an app?

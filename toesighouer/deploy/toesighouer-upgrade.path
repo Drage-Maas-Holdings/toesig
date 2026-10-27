@@ -2,7 +2,7 @@
 Description=Start an upgrade when a release tarball arrives in the inbox
 
 [Path]
-DirectoryNotEmpty=/srv/toesighouer/upgrade
+PathExistsGlob=/srv/toesighouer/upgrade/*.sha256
 Unit=toesighouer-upgrade.service
 
 [Install]
