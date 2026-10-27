@@ -18,7 +18,7 @@ pub mod sqlite;
 pub struct App {
     pub name: AppName,
     pub repo: RepoSlug,
-    pub account: String,
+    pub account: AccountName,
     pub stack: Stack,
     pub root: AppRoot,
     pub unit: UnitName,
@@ -58,6 +58,46 @@ impl AppName {
 }
 
 impl FromStr for AppName {
+    type Err = String;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        Self::parse(raw)
+    }
+}
+
+/// A Linux account name as `useradd` accepts it by default: 1 to 32 characters of lowercase
+/// letters, digits, `_` and `-`, starting with a lowercase letter or `_`, with an optional
+/// trailing `$`. The value is one word, so a drop-in line holds it as one setting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct AccountName(String);
+
+impl AccountName {
+    pub const MAX_CHARS: usize = 32;
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let invalid = || format!("the account {raw:?} is not a Linux account name such as `deploy`");
+        let body = raw.strip_suffix('$').unwrap_or(raw);
+        let mut characters = body.chars();
+        let starts_well = characters
+            .next()
+            .is_some_and(|first| first.is_ascii_lowercase() || first == '_');
+        let rest_ok = characters.all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || matches!(character, '_' | '-')
+        });
+        if starts_well && rest_ok && raw.chars().count() <= Self::MAX_CHARS {
+            Ok(Self(raw.to_owned()))
+        } else {
+            Err(invalid())
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl FromStr for AccountName {
     type Err = String;
 
     fn from_str(raw: &str) -> Result<Self, Self::Err> {
@@ -218,9 +258,10 @@ pub enum StoreError {
     Backend(String),
 }
 
-/// Every read and write the API needs. Add a method here, then implement it in each adapter
-/// and add its test to `tests/store_contract.rs`.
-pub trait Store: Clone + Send + Sync + 'static {
+/// The app rows `app add`, `app remove` and `app list` read and write. A store that cannot read
+/// token hashes, such as the root-side store that runs every call as `toesighouer`, implements
+/// only this trait.
+pub trait AppRegistry: Clone + Send + Sync + 'static {
     /// Registers `app` and the hash of its deploy token.
     fn add_app(&self, app: &App, token: TokenHash) -> impl Future<Output = Result<(), StoreError>> + Send;
 
@@ -229,7 +270,11 @@ pub trait Store: Clone + Send + Sync + 'static {
 
     /// Removes the app called `name`. Removing a name that is not registered does nothing.
     fn remove_app(&self, name: &AppName) -> impl Future<Output = Result<(), StoreError>> + Send;
+}
 
+/// Every read and write the API needs. Add a method here, then implement it in each adapter
+/// and add its test to `tests/store_contract.rs`.
+pub trait Store: AppRegistry {
     /// Every app's name and token hash, ordered by name. The webhook compares a token against
     /// all of them, so a lookup costs the same however many apps there are.
     fn token_hashes(&self) -> impl Future<Output = Result<Vec<(AppName, TokenHash)>, StoreError>> + Send;

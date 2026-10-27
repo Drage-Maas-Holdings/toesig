@@ -4,14 +4,16 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use toesighouer::auth;
-use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, StoreError, UnitName};
+use toesighouer::store::{
+    AccountName, App, AppName, AppRegistry, AppRoot, RepoSlug, Stack, Store, StoreError, UnitName,
+};
 
 /// An app with the fields a test needs, named after the fixture repo pattern.
 fn named_app(name: &str) -> App {
     App {
         name: AppName::parse(name).unwrap(),
         repo: RepoSlug::parse(&format!("Drage-Maas-Holdings/{name}")).unwrap(),
-        account: name.to_owned(),
+        account: AccountName::parse(name).unwrap(),
         stack: Stack::Api,
         root: AppRoot::parse(&format!("/srv/{name}")).unwrap(),
         unit: UnitName::parse(&format!("{name}.service")).unwrap(),

@@ -8,14 +8,14 @@ use std::path::Path;
 use toesighouer::auth;
 use toesighouer::status;
 use toesighouer::store::memory::MemoryStore;
-use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, UnitName};
+use toesighouer::store::{AccountName, App, AppName, AppRegistry, AppRoot, RepoSlug, Stack, UnitName};
 
 /// An app called `name`, with the fields a test needs.
 fn app(name: &str) -> App {
     App {
         name: AppName::parse(name).unwrap(),
         repo: RepoSlug::parse("Drage-Maas-Holdings/demo").unwrap(),
-        account: "demo".to_owned(),
+        account: AccountName::parse("demo").unwrap(),
         stack: Stack::Api,
         root: AppRoot::parse("/srv/demo").unwrap(),
         unit: UnitName::parse("demo.service").unwrap(),

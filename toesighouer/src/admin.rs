@@ -11,7 +11,7 @@ use std::process::Command;
 use clap::Args;
 
 use crate::auth;
-use crate::store::{App, AppName, Store, StoreError};
+use crate::store::{App, AppName, AppRegistry, StoreError};
 
 /// The folders `app add` and `app remove` write to. A server uses the defaults; a test points
 /// them at a temporary folder.
@@ -93,7 +93,7 @@ impl AdminError {
 /// returns the deploy token to show once. `systemctl` is the program to run: `systemctl` on a
 /// server, and a stand-in script in tests. `service_account` owns the spool folder because it
 /// writes the request files: `toesighouer` on a server.
-pub async fn add<S: Store>(
+pub async fn add<S: AppRegistry>(
     store: &S,
     paths: &Paths,
     app: &App,
@@ -112,7 +112,7 @@ pub async fn add<S: Store>(
         return Err(AdminError::EmptyTokenFile(github_token_file.display().to_string()));
     }
     let (owner, _) = account_ids(service_account)?;
-    let (_, group) = account_ids(&app.account)?;
+    let (_, group) = account_ids(app.account.as_str())?;
     let token = auth::new_token().map_err(|error| AdminError::Token(error.to_string()))?;
     store.add_app(app, auth::hash_token(&token)).await?;
     if let Err(error) = write_files(paths, app, &github_token, owner, group, systemctl) {
@@ -136,7 +136,12 @@ pub async fn add<S: Store>(
 }
 
 /// Removes the row and every file `add` wrote for it, then stops its path unit.
-pub async fn remove<S: Store>(store: &S, paths: &Paths, name: &AppName, systemctl: &Path) -> Result<(), AdminError> {
+pub async fn remove<S: AppRegistry>(
+    store: &S,
+    paths: &Paths,
+    name: &AppName,
+    systemctl: &Path,
+) -> Result<(), AdminError> {
     if !registered(store, name).await? {
         return Err(AdminError::NotRegistered(name.as_str().to_owned()));
     }
@@ -154,7 +159,7 @@ pub async fn remove<S: Store>(store: &S, paths: &Paths, name: &AppName, systemct
 }
 
 /// Whether `name` is already registered.
-async fn registered<S: Store>(store: &S, name: &AppName) -> Result<bool, StoreError> {
+async fn registered<S: AppRegistry>(store: &S, name: &AppName) -> Result<bool, StoreError> {
     Ok(store.list_apps().await?.iter().any(|app| &app.name == name))
 }
 
@@ -227,7 +232,7 @@ fn drop_in_text(paths: &Paths, app: &App) -> String {
          Environment=TOESIGHOUER_APP_ROOT={root}\n\
          Environment=TOESIGHOUER_UNIT={unit}\n\
          Environment=TOESIGHOUER_SPOOL={spool}\n",
-        account = app.account,
+        account = app.account.as_str(),
         name = app.name.as_str(),
         repo = app.repo.as_str(),
         stack = app.stack.as_str(),

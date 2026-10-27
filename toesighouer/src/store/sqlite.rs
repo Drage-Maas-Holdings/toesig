@@ -9,7 +9,7 @@ use std::time::Duration;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{Sqlite, Transaction};
 
-use super::{App, AppName, AppRoot, RepoSlug, Stack, Store, StoreError, TokenHash, UnitName};
+use super::{AccountName, App, AppName, AppRegistry, AppRoot, RepoSlug, Stack, Store, StoreError, TokenHash, UnitName};
 
 #[derive(Clone)]
 pub struct SqliteStore {
@@ -52,7 +52,7 @@ impl TryFrom<AppRow> for App {
         Ok(Self {
             name: AppName::parse(&row.name).map_err(StoreError::Backend)?,
             repo: RepoSlug::parse(&row.repo).map_err(StoreError::Backend)?,
-            account: row.account,
+            account: AccountName::parse(&row.account).map_err(StoreError::Backend)?,
             stack: Stack::from_str(&row.stack).map_err(StoreError::Backend)?,
             root: AppRoot::parse(&row.root).map_err(StoreError::Backend)?,
             unit: UnitName::parse(&row.unit).map_err(StoreError::Backend)?,
@@ -129,18 +129,19 @@ impl SqliteStore {
     }
 }
 
-impl Store for SqliteStore {
+impl AppRegistry for SqliteStore {
     async fn add_app(&self, app: &App, token: TokenHash) -> Result<(), StoreError> {
         let name = app.name.as_str();
         let root = app.root.as_str();
         let (repo, unit) = (app.repo.as_str(), app.unit.as_str());
+        let account = app.account.as_str();
         let token = &token.0[..];
         let result = sqlx::query!(
             r#"INSERT INTO apps (name, repo, account, stack, root, unit, token_hash)
                VALUES (?, ?, ?, ?, ?, ?, ?)"#,
             name,
             repo,
-            app.account,
+            account,
             app.stack.as_str(),
             root,
             unit,
@@ -176,7 +177,9 @@ impl Store for SqliteStore {
             .await?;
         Ok(())
     }
+}
 
+impl Store for SqliteStore {
     async fn token_hashes(&self) -> Result<Vec<(AppName, TokenHash)>, StoreError> {
         let rows = sqlx::query_as!(TokenRow, "SELECT name, token_hash FROM apps ORDER BY name")
             .fetch_all(&self.read)

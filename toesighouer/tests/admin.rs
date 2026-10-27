@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use toesighouer::admin::{self, Paths};
 use toesighouer::store::memory::MemoryStore;
-use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, UnitName};
+use toesighouer::store::{AccountName, App, AppName, AppRegistry, AppRoot, RepoSlug, Stack, UnitName};
 
 /// The account the test process runs as, which is the account `add` gives the spool folder to.
 fn current_user() -> String {
@@ -47,7 +47,7 @@ fn demo_app() -> App {
     App {
         name: AppName::parse("demo").unwrap(),
         repo: RepoSlug::parse("Drage-Maas-Holdings/demo").unwrap(),
-        account: current_user(),
+        account: AccountName::parse(&current_user()).unwrap(),
         stack: Stack::Api,
         root: AppRoot::parse("/srv/demo").unwrap(),
         unit: UnitName::parse("demo.service").unwrap(),
@@ -108,7 +108,9 @@ async fn add_writes_everything_the_deploy_needs() {
     assert!(drop_in.contains("Environment=TOESIGHOUER_STACK=api"));
     assert!(drop_in.contains("Environment=TOESIGHOUER_APP_ROOT=/srv/demo"));
     assert!(
-        !drop_in.lines().any(|line| line.starts_with("Environment=TOESIGHOUER_ROOT=")),
+        !drop_in
+            .lines()
+            .any(|line| line.starts_with("Environment=TOESIGHOUER_ROOT=")),
         "TOESIGHOUER_ROOT is Toesighouer's own root"
     );
     assert!(drop_in.contains("Environment=TOESIGHOUER_UNIT=demo.service"));
@@ -202,6 +204,14 @@ fn unsafe_app_settings_do_not_parse() {
     assert!(AppRoot::parse("/srv/%i").is_err());
     assert!(AppRoot::parse("/srv/\"demo").is_err());
 
+    assert!(AccountName::parse("").is_err());
+    assert!(AccountName::parse("deploy\nUser=root").is_err());
+    assert!(AccountName::parse("Deploy").is_err());
+    assert!(AccountName::parse("1deploy").is_err());
+    assert!(AccountName::parse(&"a".repeat(33)).is_err());
+
+    assert!(AccountName::parse("deploy").is_ok());
+    assert!(AccountName::parse("toesig-mock-app").is_ok());
     assert!(RepoSlug::parse("Drage-Maas-Holdings/toesig-mock-app").is_ok());
     assert!(UnitName::parse("toesig-mock-app.service").is_ok());
     assert!(AppRoot::parse("/srv/toesig-mock-app").is_ok());

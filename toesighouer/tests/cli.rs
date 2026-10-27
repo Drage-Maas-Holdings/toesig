@@ -5,14 +5,14 @@ use assert_cmd::Command;
 
 use toesighouer::auth;
 use toesighouer::store::sqlite::SqliteStore;
-use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, UnitName};
+use toesighouer::store::{AccountName, App, AppName, AppRegistry, AppRoot, RepoSlug, Stack, UnitName};
 
 /// An app called `demo`, with the fields a test needs.
 fn demo() -> App {
     App {
         name: AppName::parse("demo").unwrap(),
         repo: RepoSlug::parse("Drage-Maas-Holdings/demo").unwrap(),
-        account: "demo".to_owned(),
+        account: AccountName::parse("demo").unwrap(),
         stack: Stack::Api,
         root: AppRoot::parse("/srv/demo").unwrap(),
         unit: UnitName::parse("demo.service").unwrap(),

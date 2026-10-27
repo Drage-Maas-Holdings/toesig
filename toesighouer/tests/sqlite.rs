@@ -4,7 +4,7 @@
 
 use toesighouer::auth;
 use toesighouer::store::sqlite::SqliteStore;
-use toesighouer::store::{App, AppName, AppRoot, RepoSlug, Stack, Store, UnitName};
+use toesighouer::store::{AccountName, App, AppName, AppRegistry, AppRoot, RepoSlug, Stack, UnitName};
 
 async fn open(dir: &std::path::Path, file: &str) -> SqliteStore {
     let url = format!("sqlite:{}?mode=rwc", dir.join(file).display());
@@ -17,7 +17,7 @@ fn app(name: &str) -> App {
     App {
         name: AppName::parse(name).unwrap(),
         repo: RepoSlug::parse(&format!("Drage-Maas-Holdings/{name}")).unwrap(),
-        account: name.to_owned(),
+        account: AccountName::parse(name).unwrap(),
         stack: Stack::Api,
         root: AppRoot::parse(&format!("/srv/{name}")).unwrap(),
         unit: UnitName::parse(&format!("{name}.service")).unwrap(),

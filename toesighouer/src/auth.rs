@@ -18,7 +18,7 @@ pub fn hash_token(token: &str) -> TokenHash {
     TokenHash(Sha256::digest(token.as_bytes()).into())
 }
 
-/// The hash as 64 hex characters, the form `app store-add` reads on stdin.
+/// The hash as 64 hex characters, the form `store add` reads on stdin.
 pub fn hash_hex(hash: TokenHash) -> String {
     hex(&hash.0)
 }
