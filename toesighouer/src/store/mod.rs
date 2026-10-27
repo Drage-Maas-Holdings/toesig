@@ -272,7 +272,7 @@ pub trait AppRegistry: Clone + Send + Sync + 'static {
     fn remove_app(&self, name: &AppName) -> impl Future<Output = Result<(), StoreError>> + Send;
 }
 
-/// Every read and write the API needs. Add a method here, then implement it in each adapter
+/// Every read and write the API needs, on top of `AppRegistry`. Add a method here, then implement it in each adapter
 /// and add its test to `tests/store_contract.rs`.
 pub trait Store: AppRegistry {
     /// Every app's name and token hash, ordered by name. The webhook compares a token against

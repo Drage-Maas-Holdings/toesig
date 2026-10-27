@@ -195,6 +195,46 @@ async fn remove_reports_a_file_it_cannot_delete() {
     );
 }
 
+#[tokio::test]
+async fn add_reports_a_rollback_it_cannot_finish() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = temporary_paths(dir.path());
+    // A systemctl that makes the clean-up impossible (the token folder's parent turns read-only),
+    // then fails, so `add` has to roll back and cannot finish the job.
+    let systemctl = dir.path().join("systemctl");
+    let script = format!("#!/bin/sh\nchmod 0500 '{}'\nexit 1\n", paths.etc.display());
+    std::fs::write(&systemctl, script).unwrap();
+    std::fs::set_permissions(&systemctl, Permissions::from_mode(0o755)).unwrap();
+    let app = demo_app();
+    let store = MemoryStore::default();
+
+    let result = admin::add(
+        &store,
+        &paths,
+        &app,
+        &github_token_file(dir.path()),
+        &systemctl,
+        &current_user(),
+    )
+    .await;
+
+    std::fs::set_permissions(&paths.etc, Permissions::from_mode(0o700)).unwrap();
+    let error = result.expect_err("systemctl failed, so add must fail");
+    assert!(
+        matches!(error, admin::AdminError::RollbackFailed { .. }),
+        "a failed clean-up is reported as RollbackFailed: {error:?}"
+    );
+    let message = error.to_string();
+    assert!(
+        message.contains("systemctl"),
+        "the message holds the systemctl failure: {message}"
+    );
+    assert!(
+        message.contains(&paths.etc.join("demo").display().to_string()),
+        "the message names the path it could not delete: {message}"
+    );
+}
+
 #[test]
 fn unsafe_app_settings_do_not_parse() {
     assert!(RepoSlug::parse("owner/name\nUser=root").is_err());

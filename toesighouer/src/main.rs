@@ -139,8 +139,9 @@ enum AppCommand {
 /// database and no `-wal` or `-shm` file belongs to root.
 #[derive(Subcommand)]
 enum StoreCommand {
-    /// Write an app row as the toesighouer account, so no database file belongs to root
-    Add(StoreAddArgs),
+    /// Write an app row as the toesighouer account, with the token hash on stdin so it never
+    /// appears in the process list
+    Add(AppFields),
     /// Delete an app row as the toesighouer account, so no database file belongs to root
     Remove {
         /// The app's name
@@ -201,14 +202,6 @@ impl AppFields {
             unit: self.unit.clone(),
         }
     }
-}
-
-/// The hidden half of `app add`: the row the `toesighouer` account writes, with the token hash
-/// on stdin so it never appears in the process list.
-#[derive(Args)]
-struct StoreAddArgs {
-    #[command(flatten)]
-    fields: AppFields,
 }
 
 #[tokio::main]
@@ -287,11 +280,11 @@ async fn app(url: Option<String>, command: AppCommand) -> anyhow::Result<()> {
 async fn store_command(url: Option<String>, command: StoreCommand) -> anyhow::Result<()> {
     let store = open(url).await?;
     match command {
-        StoreCommand::Add(args) => {
+        StoreCommand::Add(fields) => {
             let mut hash = String::new();
             std::io::stdin().read_to_string(&mut hash)?;
             let hash = auth::parse_hash(hash.trim()).map_err(anyhow::Error::msg)?;
-            store.add_app(&args.fields.app(), hash).await?;
+            store.add_app(&fields.app(), hash).await?;
         }
         StoreCommand::Remove { name } => store.remove_app(&name).await?,
         StoreCommand::List { json } => print_apps(&store.list_apps().await?, json)?,

@@ -158,9 +158,10 @@ spool folder, its mode 600 token file and its systemd drop-in, and starts its pa
 each deploy, the template unit's root `ExecStartPre=+` line copies the token into the job's
 runtime folder as mode 0400, owned by the account in the drop-in's `TOESIGHOUER_ACCOUNT` line,
 and the job reads it there. As root, `app add`, `app remove` and `app list` never open the
-database. Each runs `runuser -u toesighouer` on a hidden `app store-*` subcommand. `app add`
-refuses a `--repo` that is not `owner/name`, a `--unit` that is not a systemd unit name ending in
-`.service`, and a `--root` that is not an absolute path or that contains whitespace or `%`.
+database. Each runs `runuser -u toesighouer` on a hidden `toesighouer store add|remove|list`
+subcommand. `app add` refuses an `--account` that is not a Linux account name, a `--repo` that is
+not `owner/name`, a `--unit` that is not a systemd unit name ending in `.service`, and a `--root`
+that is not an absolute path or that contains whitespace, `%`, `"` or `\`.
 
 The app's account must already exist, with its own folders and unit. `--stack` is `seo`,
 `classic` or `api`, and it decides the steps a deploy runs.

@@ -10,12 +10,12 @@ toesighouer is a Standalone API: a JSON API in Rust, made with the `api-stack` s
 
 ## Rules
 
-- **Storage stays behind `Store`.** Handlers call `Store` methods. Only `src/store/<backend>.rs` uses sqlx, and only `src/main.rs` picks an adapter.
+- **Storage stays behind `Store`.** Handlers call `Store` methods, and `admin` calls `AppRegistry` methods, the narrower trait that `Store` extends. Only `src/store/<backend>.rs` uses sqlx, and only `src/main.rs` picks an adapter. `RootStore` in `src/main.rs` is the root-only `AppRegistry` adapter. It runs `toesighouer store ...` through `runuser`, so it has no contract line. It needs `runuser`, and the #19 run covers it.
 - **Every `Store` method has a contract test.** Add it to the macro in `tests/store_contract.rs`, so every adapter runs it.
 - **SQLite writes go through the write pool.** Use `self.write` for a single statement, and `self.begin_write()` (BEGIN IMMEDIATE) when one change needs several statements. Reads use `self.read`.
 - **Migrations are new files.** Add `migrations/sqlite/NNNN_name.sql` with `STRICT` tables, and never edit a migration that has been deployed.
 - **Every error is problem details.** Return `ApiError`, and take input through `ApiJson` and `ApiPath`, so a rejection is `application/problem+json` too.
-- **Routes live under `/v1/`.** Each one has a `#[utoipa::path]` attribute and a test in `tests/api.rs`.
+- **Routes live under `/v1/`.** `/v1/` is for the audit log. `/hooks/deploy` and `/healthz` sit outside it by decision. Each route has a `#[utoipa::path]` attribute and a test in `tests/api.rs`.
 - **Input becomes domain types.** Request structs use `#[serde(deny_unknown_fields)]`, and values are validated when they become domain types such as `AppName`.
 - **Code style.** No `unwrap` or `expect` outside tests, and no `unsafe`. Use `thiserror` in the library and `anyhow` only in `main.rs`.
 - **Never edit `.sqlx/` or `openapi.json` by hand.** `make sqlx-prepare` and `make openapi` write them. Commit them with the change that caused them.
