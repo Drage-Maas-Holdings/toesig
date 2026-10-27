@@ -7,6 +7,7 @@ use std::fs;
 use std::fs::File;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use flate2::Compression;
@@ -20,6 +21,11 @@ use toesighouer::store::{AppName, AppRoot, RepoSlug, Stack};
 
 const REPO: &str = "Drage-Maas-Holdings/demo";
 
+/// Tests in this file run on parallel threads. A thread that starts a child while another
+/// holds a freshly written script open for writing makes that run fail with ETXTBSY, so the
+/// tests that write and then run an executable take this lock one at a time.
+static SERIAL: Mutex<()> = Mutex::new(());
+
 /// A temporary app root, runtime folder, spool folder and folder of stand-in commands.
 struct Fixture {
     _dir: TempDir,
@@ -28,10 +34,12 @@ struct Fixture {
     spool: PathBuf,
     bin: PathBuf,
     log: PathBuf,
+    _serial: MutexGuard<'static, ()>,
 }
 
 impl Fixture {
     fn new() -> Self {
+        let serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("root");
         let runtime = dir.path().join("runtime");
@@ -50,6 +58,7 @@ impl Fixture {
             spool,
             bin,
             log,
+            _serial: serial,
         }
     }
 

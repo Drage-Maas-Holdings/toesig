@@ -2,14 +2,26 @@
 //! `systemctl`. Runs as the current account, so it does not prove the `runuser` drop to
 //! `toesighouer`: #19 proves that on `mock-it-trust`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+// The tests hold `SERIAL` across `.await` on purpose. Each runs on its own current-thread runtime.
+#![allow(clippy::await_holding_lock)]
 
 use std::fs::Permissions;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use toesighouer::admin::{self, Paths};
 use toesighouer::store::memory::MemoryStore;
 use toesighouer::store::{AccountName, App, AppName, AppRegistry, AppRoot, RepoSlug, Stack, UnitName};
+
+/// Tests in this file run on parallel threads. A thread that starts a child while another
+/// holds a freshly written script open for writing makes that run fail with ETXTBSY, so the
+/// tests that write and then run an executable take this lock one at a time.
+static SERIAL: Mutex<()> = Mutex::new(());
+
+fn serial() -> MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// The account the test process runs as, which is the account `add` gives the spool folder to.
 fn current_user() -> String {
@@ -63,6 +75,7 @@ fn github_token_file(dir: &Path) -> PathBuf {
 
 #[tokio::test]
 async fn add_writes_everything_the_deploy_needs() {
+    let _serial = serial();
     let dir = tempfile::tempdir().unwrap();
     let systemctl = stand_in_systemctl(dir.path());
     let paths = temporary_paths(dir.path());
@@ -133,6 +146,7 @@ async fn add_writes_everything_the_deploy_needs() {
 
 #[tokio::test]
 async fn remove_undoes_add() {
+    let _serial = serial();
     let dir = tempfile::tempdir().unwrap();
     let systemctl = stand_in_systemctl(dir.path());
     let paths = temporary_paths(dir.path());
@@ -167,6 +181,7 @@ async fn remove_undoes_add() {
 
 #[tokio::test]
 async fn remove_reports_a_file_it_cannot_delete() {
+    let _serial = serial();
     let dir = tempfile::tempdir().unwrap();
     let systemctl = stand_in_systemctl(dir.path());
     let paths = temporary_paths(dir.path());
@@ -197,6 +212,7 @@ async fn remove_reports_a_file_it_cannot_delete() {
 
 #[tokio::test]
 async fn add_reports_a_rollback_it_cannot_finish() {
+    let _serial = serial();
     let dir = tempfile::tempdir().unwrap();
     let paths = temporary_paths(dir.path());
     // A systemctl that makes the clean-up impossible (the token folder's parent turns read-only),

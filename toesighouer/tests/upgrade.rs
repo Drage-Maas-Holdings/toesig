@@ -5,6 +5,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -14,6 +15,11 @@ use tempfile::TempDir;
 
 use toesighouer::upgrade::{self, UpgradePaths};
 
+/// Tests in this file run on parallel threads. A thread that starts a child while another
+/// holds a freshly written script open for writing makes that run fail with ETXTBSY, so the
+/// tests that write and then run an executable take this lock one at a time.
+static SERIAL: Mutex<()> = Mutex::new(());
+
 /// A temporary root, upgrade inbox, runtime folder and command log.
 struct Fixture {
     _dir: TempDir,
@@ -21,10 +27,12 @@ struct Fixture {
     inbox: PathBuf,
     runtime: PathBuf,
     log: PathBuf,
+    _serial: MutexGuard<'static, ()>,
 }
 
 impl Fixture {
     fn new() -> Self {
+        let serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("root");
         let inbox = root.join("upgrade");
@@ -41,6 +49,7 @@ impl Fixture {
             inbox,
             runtime,
             log,
+            _serial: serial,
         }
     }
 
