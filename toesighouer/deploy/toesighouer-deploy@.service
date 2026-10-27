@@ -3,6 +3,9 @@ Description=Deploy %i
 
 [Service]
 Type=oneshot
+# seo-forms is installed under /opt/seo-forms/current/, which systemd's default PATH does not
+# include. The deploy takes its PATH from this unit, and the steps run with it.
+Environment=PATH=/opt/seo-forms/current:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 RuntimeDirectory=toesighouer-deploy/%i
 RuntimeDirectoryMode=0700
 ExecStartPre=+/bin/sh -c 'install -m 0400 -o "$TOESIGHOUER_ACCOUNT" /etc/toesighouer/%i/github-token "$RUNTIME_DIRECTORY/github-token"'

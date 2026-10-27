@@ -180,6 +180,11 @@ that is not an absolute path or that contains whitespace, `%`, `"` or `\`.
 The app's account must already exist, with its own folders and unit. `--stack` is `seo`,
 `classic` or `api`, and it decides the steps a deploy runs.
 
+The app's account owns `<root>`, because the deploy writes `releases/`, `data/`, `backups/` and
+`current` there. A Standalone API release has the app's binary at the root of its tarball, named
+exactly as `--name`. An SEO server has `seo-forms` at `/opt/seo-forms/current/seo-forms`, and the
+deploy unit's `PATH` includes that folder.
+
 A Classic app also needs `<root>/.env`, created by the app's account with mode 0600 and holding
 `SECRET_KEY` and `SQLITE_PATH` (`<root>/data/<app>.sqlite3`). Each deploy links
 `releases/<tag>/.env` to it, and the app's own service reads the same file through `current`.
