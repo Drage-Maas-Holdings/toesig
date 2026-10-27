@@ -1,5 +1,5 @@
-//! Release folders on the server: unpack a tarball into `<root>/releases/<tag>/`. The deploy
-//! job in `deploy` and the upgrade in #17 both use these.
+//! Release folders on the server: unpack a tarball into `<root>/releases/<tag>/`.
+//! `deploy` and `upgrade` both use these functions.
 
 use std::fs::{self, File};
 use std::io::{BufReader, Read};

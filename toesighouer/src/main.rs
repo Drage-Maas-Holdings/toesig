@@ -409,9 +409,11 @@ fn deploy_config(app: &AppName) -> anyhow::Result<deploy::Config> {
     let stack = Stack::from_str(&var("TOESIGHOUER_STACK")?).map_err(anyhow::Error::msg)?;
     Ok(deploy::Config {
         app: app.clone(),
-        repo: var("TOESIGHOUER_REPO")?,
+        repo: RepoSlug::parse(&var("TOESIGHOUER_REPO")?)
+            .map_err(|reason| anyhow::anyhow!("TOESIGHOUER_REPO is invalid: {reason}"))?,
         stack,
-        root: PathBuf::from(var("TOESIGHOUER_ROOT")?),
+        root: AppRoot::parse(&var("TOESIGHOUER_APP_ROOT")?)
+            .map_err(|reason| anyhow::anyhow!("TOESIGHOUER_APP_ROOT is invalid: {reason}"))?,
         spool: PathBuf::from(var("TOESIGHOUER_SPOOL")?).join(app.as_str()),
         runtime: PathBuf::from(var("RUNTIME_DIRECTORY")?),
         path: std::env::var_os("PATH").context("set PATH, which systemd gives every unit")?,

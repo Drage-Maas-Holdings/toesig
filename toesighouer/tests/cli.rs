@@ -66,3 +66,31 @@ async fn errors_end_with_a_next_step() {
     let last = stderr.lines().last().unwrap_or_default();
     assert!(last.starts_with("Next:"), "stderr: {stderr}");
 }
+
+#[test]
+fn deploy_refuses_a_relative_app_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let spool = dir.path().join("spool");
+    let runtime = dir.path().join("runtime");
+    std::fs::create_dir_all(spool.join("demo")).unwrap();
+    std::fs::create_dir_all(&runtime).unwrap();
+    let output = Command::cargo_bin("toesighouer")
+        .unwrap()
+        .env("TOESIGHOUER_APP", "demo")
+        .env("TOESIGHOUER_REPO", "Drage-Maas-Holdings/demo")
+        .env("TOESIGHOUER_STACK", "api")
+        .env("TOESIGHOUER_APP_ROOT", "srv/demo")
+        .env("TOESIGHOUER_SPOOL", &spool)
+        .env("RUNTIME_DIRECTORY", &runtime)
+        .args(["deploy", "demo"])
+        .output()
+        .unwrap();
+    assert!(!output.status.success(), "a relative app root fails");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("TOESIGHOUER_APP_ROOT"), "stderr: {stderr}");
+    let last = stderr.lines().last().unwrap_or_default();
+    assert!(last.starts_with("Next:"), "stderr: {stderr}");
+    assert_eq!(std::fs::read_dir(spool.join("demo")).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(&runtime).unwrap().count(), 0);
+    assert!(!dir.path().join("srv").exists());
+}

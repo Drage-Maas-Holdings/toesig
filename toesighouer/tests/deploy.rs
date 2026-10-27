@@ -16,7 +16,7 @@ use tar::Builder;
 use tempfile::TempDir;
 
 use toesighouer::deploy::{self, Config, DeployError, Outcome, Release, ReleaseSource};
-use toesighouer::store::{AppName, Stack};
+use toesighouer::store::{AppName, AppRoot, RepoSlug, Stack};
 
 const REPO: &str = "Drage-Maas-Holdings/demo";
 
@@ -56,9 +56,9 @@ impl Fixture {
     fn config(&self, stack: Stack, app: &str) -> Config {
         Config {
             app: AppName::parse(app).unwrap(),
-            repo: REPO.to_owned(),
+            repo: RepoSlug::parse(REPO).unwrap(),
             stack,
-            root: self.root.clone(),
+            root: AppRoot::parse(self.root.to_str().unwrap()).unwrap(),
             spool: self.spool.clone(),
             runtime: self.runtime.clone(),
             path: OsString::from(format!("{}:/usr/bin:/bin", self.bin.display())),
@@ -339,10 +339,13 @@ async fn a_classic_release_copies_the_database_before_migrating() {
     let commands = fixture.commands();
     assert_eq!(commands.len(), 5, "{commands:#?}");
     assert_eq!(commands[0], format!("python3 -m venv {}", venv.display()));
-    assert!(
-        commands[1].starts_with("pip install --no-index --require-hashes"),
-        "{}",
-        commands[1]
+    assert_eq!(
+        commands[1],
+        format!(
+            "pip install --no-index --find-links {} --require-hashes -r {}",
+            release.join("wheels").display(),
+            release.join("requirements.txt").display()
+        )
     );
     assert_eq!(
         commands[2],

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::releases::{self, ReleaseError};
-use crate::store::{AppName, Stack};
+use crate::store::{AppName, AppRoot, RepoSlug, Stack};
 
 /// The GitHub release a deploy installs: its tag, and the API URLs of its tarball and the
 /// `sha256sum` file beside it.
@@ -35,9 +35,9 @@ pub trait ReleaseSource {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub app: AppName,
-    pub repo: String,
+    pub repo: RepoSlug,
     pub stack: Stack,
-    pub root: PathBuf,
+    pub root: AppRoot,
     pub spool: PathBuf,
     pub runtime: PathBuf,
     pub path: OsString,
@@ -103,10 +103,10 @@ impl DeployError {
 /// collapse into this one run.
 pub async fn run(config: &Config, source: &impl ReleaseSource) -> Result<Outcome, DeployError> {
     clear_spool(&config.spool)?;
-    let release = source.latest(&config.repo).await?;
+    let release = source.latest(config.repo.as_str()).await?;
     // The tag names folders and files below the app's root, so check it before it is used.
     releases::check_tag(&release.tag)?;
-    if releases::current_tag(&config.root).as_deref() == Some(release.tag.as_str()) {
+    if releases::current_tag(config.root.as_path()).as_deref() == Some(release.tag.as_str()) {
         tracing::info!("{} is already current", release.tag);
         return Ok(Outcome::AlreadyCurrent);
     }
@@ -115,12 +115,12 @@ pub async fn run(config: &Config, source: &impl ReleaseSource) -> Result<Outcome
     source.download(&release.tarball, &tarball).await?;
     source.download(&release.checksum, &checksum).await?;
     releases::verify(&tarball, &checksum)?;
-    let release_dir = releases::unpack(&tarball, &config.root, &release.tag)?;
+    let release_dir = releases::unpack(&tarball, config.root.as_path(), &release.tag)?;
     for step in &steps_for(config, &release_dir, &release.tag) {
         run_step(config, step)?;
     }
-    releases::prune(&config.root, releases::RELEASES_KEPT)?;
-    releases::switch(&config.root, &release.tag)?;
+    releases::prune(config.root.as_path(), releases::RELEASES_KEPT)?;
+    releases::switch(config.root.as_path(), &release.tag)?;
     let marker = config.runtime.join("switched");
     std::fs::write(&marker, b"").map_err(|error| DeployError::io(format!("write {}", marker.display()), error))?;
     Ok(Outcome::Deployed(release.tag))
@@ -146,7 +146,7 @@ fn steps_for(config: &Config, release: &Path, tag: &str) -> Vec<Step> {
 /// The Standalone API steps: the app's own `backup`, then its `migrate`.
 fn api_steps(config: &Config, release: &Path) -> Vec<Step> {
     let name = config.app.as_str();
-    let database = config.root.join("data").join(format!("{name}.db"));
+    let database = config.root.as_path().join("data").join(format!("{name}.db"));
     let database_url = format!("sqlite:{}", database.display());
     let program = release.join(name);
     vec![
@@ -158,7 +158,7 @@ fn api_steps(config: &Config, release: &Path) -> Vec<Step> {
                 OsString::from("--database-url"),
                 OsString::from(&database_url),
                 OsString::from("--dir"),
-                config.root.join("backups").into_os_string(),
+                config.root.as_path().join("backups").into_os_string(),
             ],
             dir: None,
         },
@@ -191,9 +191,10 @@ fn classic_steps(config: &Config, release: &Path, tag: &str) -> Vec<Step> {
     let venv = release.join(".venv");
     let database = config
         .root
+        .as_path()
         .join("data")
         .join(format!("{}.sqlite3", config.app.as_str()));
-    let backup = config.root.join("backups").join(format!("pre-{tag}.sqlite3"));
+    let backup = config.root.as_path().join("backups").join(format!("pre-{tag}.sqlite3"));
     vec![
         Step {
             label: "venv",
@@ -211,6 +212,8 @@ fn classic_steps(config: &Config, release: &Path, tag: &str) -> Vec<Step> {
             args: vec![
                 OsString::from("install"),
                 OsString::from("--no-index"),
+                OsString::from("--find-links"),
+                release.join("wheels").into_os_string(),
                 OsString::from("--require-hashes"),
                 OsString::from("-r"),
                 release.join("requirements.txt").into_os_string(),
