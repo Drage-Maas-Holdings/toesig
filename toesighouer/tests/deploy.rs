@@ -102,6 +102,12 @@ impl Fixture {
             .collect()
     }
 
+    /// An existing database file in `<root>/data/`, as a first deploy leaves it.
+    fn create_database(&self, name: &str) {
+        fs::create_dir_all(self.root.join("data")).unwrap();
+        fs::write(self.root.join("data").join(name), "").unwrap();
+    }
+
     fn marker(&self) -> bool {
         self.runtime.join("switched").exists()
     }
@@ -266,6 +272,7 @@ fn logging_script(log: &Path) -> Vec<u8> {
 async fn an_api_release_backs_up_migrates_and_switches() {
     let fixture = Fixture::new();
     fixture.set_current("v1");
+    fixture.create_database("demo.db");
     let demo = logging_script(&fixture.log);
     let tarball = tarball(&[("demo", &demo)]);
     let source = FakeSource {
@@ -292,6 +299,33 @@ async fn an_api_release_backs_up_migrates_and_switches() {
     assert!(fixture.marker(), "the unit restarts only when the marker exists");
 }
 
+#[tokio::test]
+async fn a_first_api_release_creates_the_database() {
+    let fixture = Fixture::new();
+    fixture.set_current("v1");
+    let demo = logging_script(&fixture.log);
+    let tarball = tarball(&[("demo", &demo)]);
+    let source = FakeSource {
+        release: release("v2"),
+        checksum: checksum_line(&tarball, "demo-v2.tar.gz"),
+        tarball,
+        spool: fixture.spool.clone(),
+        require_empty_spool: false,
+    };
+
+    deploy::run(&fixture.config(Stack::Api, "demo"), &source).await.unwrap();
+
+    let database = fixture.root.join("data/demo.db");
+    assert_eq!(
+        fixture.commands(),
+        vec![format!(
+            "demo migrate --database-url sqlite:{}?mode=rwc",
+            database.display()
+        )]
+    );
+    assert_eq!(fixture.current().as_deref(), Some("v2"));
+}
+
 /// A stand-in `python3` that makes the venv's `python` and `pip` into logging stand-ins too.
 fn venv_stand_in(log: &Path) -> String {
     format!(
@@ -314,6 +348,7 @@ async fn a_classic_release_copies_the_database_before_migrating() {
     fixture.set_current("v1");
     fixture.stand_in("python3", &venv_stand_in(&fixture.log));
     fixture.stand_in("sqlite3", "");
+    fs::write(fixture.root.join(".env"), "SECRET_KEY=x\n").unwrap();
     let tarball = tarball(&[
         ("requirements.txt", b""),
         ("wheels/demo-1.0-py3-none-any.whl", b""),
@@ -353,7 +388,38 @@ async fn a_classic_release_copies_the_database_before_migrating() {
     );
     assert_eq!(commands[3], "python manage.py migrate --noinput");
     assert_eq!(commands[4], "python manage.py collectstatic --noinput");
+    assert_eq!(
+        fs::read_link(release.join(".env")).unwrap(),
+        fixture.root.join(".env"),
+        "the release reads the app's own .env through a link"
+    );
     assert_eq!(fixture.current().as_deref(), Some("v2"));
+}
+
+#[tokio::test]
+async fn a_classic_release_without_an_env_file_changes_nothing() {
+    let fixture = Fixture::new();
+    fixture.set_current("v1");
+    fixture.stand_in("python3", &venv_stand_in(&fixture.log));
+    fixture.stand_in("sqlite3", "");
+    let tarball = tarball(&[("requirements.txt", b""), ("manage.py", b"")]);
+    let source = FakeSource {
+        release: release("v2"),
+        checksum: checksum_line(&tarball, "demo-v2.tar.gz"),
+        tarball,
+        spool: fixture.spool.clone(),
+        require_empty_spool: false,
+    };
+
+    let error = deploy::run(&fixture.config(Stack::Classic, "demo"), &source)
+        .await
+        .expect_err("a Classic deploy needs the app's .env");
+
+    let env = fixture.root.join(".env");
+    assert!(error.to_string().contains(&env.display().to_string()), "error: {error}");
+    assert!(fixture.commands().is_empty(), "no step ran: {:?}", fixture.commands());
+    assert_eq!(fixture.current().as_deref(), Some("v1"), "current is unchanged");
+    assert!(!fixture.marker(), "no restart marker was written");
 }
 
 #[tokio::test]
@@ -381,7 +447,10 @@ async fn an_seo_release_is_checked_before_the_switch() {
     let outcome = deploy::run(&fixture.config(Stack::Seo, "demo"), &source).await.unwrap();
 
     assert_eq!(outcome, Outcome::Deployed("v2".to_owned()));
-    assert_eq!(fixture.commands(), vec!["seo-forms check".to_owned()]);
+    assert_eq!(
+        fixture.commands(),
+        vec!["seo-forms check --config forms.toml --site public/".to_owned()]
+    );
     let release = fixture.root.join("releases/v2");
     assert_eq!(
         fs::read_to_string(&working_folder).unwrap().trim(),

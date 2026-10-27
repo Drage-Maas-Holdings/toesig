@@ -64,6 +64,8 @@ pub enum DeployError {
         #[source]
         source: std::io::Error,
     },
+    #[error("the Classic app's settings file {} does not exist", .0.display())]
+    MissingEnv(PathBuf),
     #[error("the {step} step failed: {status}")]
     Step {
         step: String,
@@ -82,6 +84,10 @@ impl DeployError {
     /// The one line the command prints after the error, starting with what to do next.
     pub fn next_step(&self) -> String {
         match self {
+            DeployError::MissingEnv(path) => format!(
+                "create {} with the app's SECRET_KEY and SQLITE_PATH, mode 0600, as the app's account, then call the webhook again",
+                path.display()
+            ),
             DeployError::Step { .. } => "read the step's output above, fix it, then call the webhook again".to_owned(),
             DeployError::Release(ReleaseError::Checksum { .. }) => {
                 "check the release's checksum file in its repo, then call the webhook again".to_owned()
@@ -116,14 +122,27 @@ pub async fn run(config: &Config, source: &impl ReleaseSource) -> Result<Outcome
     source.download(&release.checksum, &checksum).await?;
     releases::verify(&tarball, &checksum)?;
     let release_dir = releases::unpack(&tarball, config.root.as_path(), &release.tag)?;
+    if config.stack == Stack::Classic {
+        link_env_file(config.root.as_path(), &release_dir)?;
+    }
     for step in &steps_for(config, &release_dir, &release.tag) {
         run_step(config, step)?;
     }
-    releases::prune(config.root.as_path(), releases::RELEASES_KEPT)?;
-    releases::switch(config.root.as_path(), &release.tag)?;
-    let marker = config.runtime.join("switched");
-    std::fs::write(&marker, b"").map_err(|error| DeployError::io(format!("write {}", marker.display()), error))?;
+    releases::switch_and_mark(config.root.as_path(), &release.tag, &config.runtime)?;
     Ok(Outcome::Deployed(release.tag))
+}
+
+/// Classic only: Classic settings read `BASE_DIR / '.env'`, and a new release folder has none.
+/// Links it to the app's own `<root>/.env`, which the app's service reads through `current`. A
+/// missing file stops the deploy before any step runs.
+fn link_env_file(root: &Path, release: &Path) -> Result<(), DeployError> {
+    let env = root.join(".env");
+    if !env.is_file() {
+        return Err(DeployError::MissingEnv(env));
+    }
+    let link = release.join(".env");
+    std::os::unix::fs::symlink(&env, &link)
+        .map_err(|error| DeployError::io(format!("link {} to {}", link.display(), env.display()), error))
 }
 
 /// One program a deploy runs, in the release folder or from `PATH`.
@@ -143,16 +162,35 @@ fn steps_for(config: &Config, release: &Path, tag: &str) -> Vec<Step> {
     }
 }
 
-/// The Standalone API steps: the app's own `backup`, then its `migrate`.
+/// The Standalone API steps: the app's own `backup`, then its `migrate`. The first deploy has
+/// no database to back up, so it runs `migrate` alone, with `mode=rwc` to create the file.
 fn api_steps(config: &Config, release: &Path) -> Vec<Step> {
     let name = config.app.as_str();
     let database = config.root.as_path().join("data").join(format!("{name}.db"));
-    let database_url = format!("sqlite:{}", database.display());
     let program = release.join(name);
+    let first_deploy = !database.exists();
+    let database_url = if first_deploy {
+        format!("sqlite:{}?mode=rwc", database.display())
+    } else {
+        format!("sqlite:{}", database.display())
+    };
+    let migrate = Step {
+        label: "migrate",
+        program: program.clone(),
+        args: vec![
+            OsString::from("migrate"),
+            OsString::from("--database-url"),
+            OsString::from(&database_url),
+        ],
+        dir: None,
+    };
+    if first_deploy {
+        return vec![migrate];
+    }
     vec![
         Step {
             label: "backup",
-            program: program.clone(),
+            program,
             args: vec![
                 OsString::from("backup"),
                 OsString::from("--database-url"),
@@ -162,16 +200,7 @@ fn api_steps(config: &Config, release: &Path) -> Vec<Step> {
             ],
             dir: None,
         },
-        Step {
-            label: "migrate",
-            program,
-            args: vec![
-                OsString::from("migrate"),
-                OsString::from("--database-url"),
-                OsString::from(database_url),
-            ],
-            dir: None,
-        },
+        migrate,
     ]
 }
 
@@ -180,7 +209,13 @@ fn seo_steps(release: &Path) -> Vec<Step> {
     vec![Step {
         label: "seo-forms check",
         program: PathBuf::from("seo-forms"),
-        args: vec![OsString::from("check")],
+        args: vec![
+            OsString::from("check"),
+            OsString::from("--config"),
+            OsString::from("forms.toml"),
+            OsString::from("--site"),
+            OsString::from("public/"),
+        ],
         dir: Some(release.to_path_buf()),
     }]
 }

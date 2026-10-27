@@ -35,9 +35,9 @@ The steps after unpacking differ per stack:
 
 | Stack | Steps |
 |---|---|
-| SEO | `seo-forms check` on the release, switch `current`, restart `seo-forms@<client>` |
-| Classic | Install the wheels with hashes, copy the database with `sqlite3 .backup` to `backups/pre-<commit>.sqlite3`, `migrate`, `collectstatic`, switch `current`, restart |
-| Standalone API | `NAME backup`, `NAME migrate`, switch `current`, restart |
+| SEO | `seo-forms check --config forms.toml --site public/` in the release folder, switch `current`, restart `seo-forms@<client>` |
+| Classic | Link `<release>/.env` to `<root>/.env` (the deploy fails first if that file is missing), install the wheels with hashes, copy the database with `sqlite3 .backup` to `backups/pre-<commit>.sqlite3`, `migrate`, `collectstatic`, switch `current`, restart |
+| Standalone API | `NAME backup`, `NAME migrate`, switch `current`, restart. The first deploy has no database, so it skips `backup` and runs `NAME migrate --database-url 'sqlite:<root>/data/NAME.db?mode=rwc'`, which creates it |
 
 ### How the webhook is built (decided 26 October 2026, #12)
 

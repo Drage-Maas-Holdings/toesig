@@ -13,6 +13,11 @@ use sha2::{Digest, Sha256};
 /// somewhere to go.
 pub const RELEASES_KEPT: usize = 5;
 
+/// The file a successful deploy or upgrade leaves in its runtime folder, so the unit's
+/// `ExecStartPost=+` line knows to restart. `deploy/toesighouer-deploy@.service` and
+/// `deploy/toesighouer-upgrade.service` repeat this name.
+pub const SWITCHED_MARKER: &str = "switched";
+
 /// Why a release folder could not be made.
 #[derive(Debug, thiserror::Error)]
 pub enum ReleaseError {
@@ -61,8 +66,6 @@ pub fn verify(tarball: &Path, checksum_file: &Path) -> Result<(), ReleaseError> 
 
 /// The SHA-256 of `path`, as 64 lowercase hex characters.
 fn sha256_hex(path: &Path) -> Result<String, ReleaseError> {
-    use std::fmt::Write;
-
     let mut file = File::open(path).map_err(|error| ReleaseError::io(format!("open {}", path.display()), error))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
@@ -75,13 +78,7 @@ fn sha256_hex(path: &Path) -> Result<String, ReleaseError> {
         }
         hasher.update(&buffer[..read]);
     }
-    let digest: [u8; 32] = hasher.finalize().into();
-    let mut hex = String::with_capacity(64);
-    for byte in digest {
-        // Writing to a String cannot fail.
-        let _ = write!(&mut hex, "{byte:02x}");
-    }
-    Ok(hex)
+    Ok(crate::auth::hex(&hasher.finalize()))
 }
 
 /// The tag `current` points at, if it points at a release folder.
@@ -104,6 +101,15 @@ pub fn switch(root: &Path, tag: &str) -> Result<(), ReleaseError> {
         .map_err(|error| ReleaseError::io(format!("link {}", next.display()), error))?;
     fs::rename(&next, root.join("current"))
         .map_err(|error| ReleaseError::io(format!("rename {} to current", next.display()), error))
+}
+
+/// Finishes a release: points `current` at `tag`, prunes to `RELEASES_KEPT` folders, then writes
+/// the marker in `runtime`. The switch comes first, so the prune always sees the new `current`.
+pub fn switch_and_mark(root: &Path, tag: &str, runtime: &Path) -> Result<(), ReleaseError> {
+    switch(root, tag)?;
+    prune(root, RELEASES_KEPT)?;
+    let marker = runtime.join(SWITCHED_MARKER);
+    fs::write(&marker, b"").map_err(|error| ReleaseError::io(format!("write {}", marker.display()), error))
 }
 
 /// Removes the oldest release folders, keeping the newest `keep` and always `current`'s

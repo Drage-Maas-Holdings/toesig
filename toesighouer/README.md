@@ -166,6 +166,12 @@ that is not an absolute path or that contains whitespace, `%`, `"` or `\`.
 The app's account must already exist, with its own folders and unit. `--stack` is `seo`,
 `classic` or `api`, and it decides the steps a deploy runs.
 
+A Classic app also needs `<root>/.env`, created by the app's account with mode 0600 and holding
+`SECRET_KEY` and `SQLITE_PATH` (`<root>/data/<app>.sqlite3`). Each deploy links
+`releases/<tag>/.env` to it, and the app's own service reads the same file through `current`.
+When the file is missing, the deploy fails before any step and `current` stays put. A Standalone
+API app needs no database file: its first deploy creates `<root>/data/<app>.db`.
+
 ## How do I remove an app?
 
 Run by a person, as root:

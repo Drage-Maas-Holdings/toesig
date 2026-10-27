@@ -106,10 +106,7 @@ fn upgrade(paths: &UpgradePaths) -> Result<String, UpgradeError> {
     let binary = release.join("toesighouer");
     run_step(&binary, "backup")?;
     run_step(&binary, "migrate")?;
-    releases::switch(&paths.root, &tag)?;
-    releases::prune(&paths.root, releases::RELEASES_KEPT)?;
-    let marker = paths.runtime.join("switched");
-    fs::write(&marker, b"").map_err(|error| UpgradeError::io(format!("write {}", marker.display()), error))?;
+    releases::switch_and_mark(&paths.root, &tag, &paths.runtime)?;
     Ok(tag)
 }
 
