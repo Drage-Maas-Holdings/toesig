@@ -115,21 +115,21 @@ its `.sha256` file together.
 
 ## How do I roll back?
 
-The release switch is yours to make as a member of `toesighouer-admin`. The restart is a root
-step. A deploy never rolls data back.
+A rollback drops an earlier release's tarball into the same inbox as an upgrade. Download the
+tarball and its checksum file from the GitHub release and put them in the inbox. A member of
+`toesighouer-admin` can do this without root.
 
 ```bash
-ls -1 /srv/toesighouer/releases
-ln -sfn releases/toesighouer-v0.2.0 /srv/toesighouer/current
+gh release download toesighouer-v0.2.0 --repo <owner>/<repo> \
+    --pattern 'toesighouer-v0.2.0.tar.gz' --pattern 'toesighouer-v0.2.0.tar.gz.sha256' \
+    --dir /srv/toesighouer/upgrade
 ```
 
-Run by a person, as root:
+An older release refuses to start against a database that a newer release migrated. The upgrade
+then fails at its `migrate` step, before the switch, and `current` stays where it was. In that
+case restore the pre-upgrade backup in `/srv/toesighouer/backups/` first, then drop the tarball
+into the inbox again. A deploy never rolls data back.
 
-```bash
-sudo systemctl restart toesighouer.service
-```
-
-If the release you left migrated the database, restore the backup in `/srv/toesighouer/backups/`.
 Run by a person, as root:
 
 ```bash
@@ -137,6 +137,20 @@ sudo systemctl stop toesighouer.service
 sudo cp /srv/toesighouer/backups/backup-<time>.db /srv/toesighouer/data/toesighouer.db
 sudo rm -f /srv/toesighouer/data/toesighouer.db-wal /srv/toesighouer/data/toesighouer.db-shm
 sudo systemctl start toesighouer.service
+```
+
+To roll back an app, run this as the app's account. It points `<app root>/current` at an earlier
+release.
+
+```bash
+ls -1 <app root>/releases
+ln -sfn releases/<earlier tag> <app root>/current
+```
+
+Then restart the app's unit. Run by a person, as root:
+
+```bash
+sudo systemctl restart <unit>
 ```
 
 ## How do I add an app?
