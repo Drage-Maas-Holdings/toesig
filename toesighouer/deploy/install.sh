@@ -76,7 +76,7 @@ done
 
 if [ -x "$ROOT/current/toesighouer" ]; then
     echo "Toesighouer is already installed."
-    echo "To upgrade it, copy a release tarball and its .sha256 file into $ROOT/upgrade/."
+    echo "To upgrade, copy the release tarball into $ROOT/upgrade/ first, then its .sha256 file, as the 'How do I upgrade it?' section of toesighouer/README.md shows."
     exit 0
 fi
 
@@ -199,4 +199,4 @@ systemctl restart caddy.service
 echo
 echo "Toesighouer $tag is installed."
 echo "Check it with: curl $check_url"
-echo "To upgrade, copy a release tarball and its .sha256 file into $ROOT/upgrade/."
+echo "To upgrade, copy the release tarball into $ROOT/upgrade/ first, then its .sha256 file, as the 'How do I upgrade it?' section of toesighouer/README.md shows."

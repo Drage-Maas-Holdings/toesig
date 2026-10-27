@@ -59,7 +59,7 @@ impl UpgradeError {
     pub fn next_step(&self) -> String {
         match self {
             UpgradeError::NoTarball(_) | UpgradeError::NoChecksum(_, _) => {
-                "copy the release tarball into the upgrade inbox first, then its .sha256 file, then try again"
+                "copy the release tarball into the upgrade inbox first, then its .sha256 file, as the 'How do I upgrade it?' section of the README shows"
                     .to_owned()
             }
             UpgradeError::Ambiguous(_) => {
