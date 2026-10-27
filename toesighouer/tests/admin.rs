@@ -106,7 +106,11 @@ async fn add_writes_everything_the_deploy_needs() {
     assert!(drop_in.contains("Environment=TOESIGHOUER_APP=demo"));
     assert!(drop_in.contains("Environment=TOESIGHOUER_REPO=Drage-Maas-Holdings/demo"));
     assert!(drop_in.contains("Environment=TOESIGHOUER_STACK=api"));
-    assert!(drop_in.contains("Environment=TOESIGHOUER_ROOT=/srv/demo"));
+    assert!(drop_in.contains("Environment=TOESIGHOUER_APP_ROOT=/srv/demo"));
+    assert!(
+        !drop_in.lines().any(|line| line.starts_with("Environment=TOESIGHOUER_ROOT=")),
+        "TOESIGHOUER_ROOT is Toesighouer's own root"
+    );
     assert!(drop_in.contains("Environment=TOESIGHOUER_UNIT=demo.service"));
     assert!(
         !drop_in.contains("LoadCredential="),
@@ -156,6 +160,36 @@ async fn remove_undoes_add() {
     assert!(
         log.ends_with("disable --now toesighouer-deploy@demo.path\ndaemon-reload\n"),
         "log: {log}"
+    );
+}
+
+#[tokio::test]
+async fn remove_reports_a_file_it_cannot_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let systemctl = stand_in_systemctl(dir.path());
+    let paths = temporary_paths(dir.path());
+    let app = demo_app();
+    let store = MemoryStore::default();
+    admin::add(
+        &store,
+        &paths,
+        &app,
+        &github_token_file(dir.path()),
+        &systemctl,
+        &current_user(),
+    )
+    .await
+    .unwrap();
+    let token_folder = paths.etc.join("demo");
+    std::fs::set_permissions(&token_folder, Permissions::from_mode(0o500)).unwrap();
+
+    let result = admin::remove(&store, &paths, &app.name, &systemctl).await;
+
+    std::fs::set_permissions(&token_folder, Permissions::from_mode(0o700)).unwrap();
+    let error = result.expect_err("a file stayed behind, so remove must fail");
+    assert!(
+        error.to_string().contains(&token_folder.display().to_string()),
+        "the error names the path it could not delete: {error}"
     );
 }
 

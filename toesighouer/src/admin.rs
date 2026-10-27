@@ -49,6 +49,8 @@ pub enum AdminError {
     },
     #[error("`systemctl {args}` failed")]
     Systemctl { args: String },
+    #[error("{original}, and the clean-up failed too: {leftovers}")]
+    RollbackFailed { original: String, leftovers: String },
     #[error(transparent)]
     Store(#[from] StoreError),
 }
@@ -78,6 +80,10 @@ impl AdminError {
                 "fix the path or permission in the message above and run the command again".to_owned()
             }
             AdminError::Systemctl { .. } => "read the reason above, fix it, then run the command again".to_owned(),
+            AdminError::RollbackFailed { .. } => {
+                "remove the leftovers named above by hand, run `toesighouer app list`, then run the command again"
+                    .to_owned()
+            }
             AdminError::Store(_) => "check that the database is reachable, then run the command again".to_owned(),
         }
     }
@@ -111,9 +117,20 @@ pub async fn add<S: Store>(
     store.add_app(app, auth::hash_token(&token)).await?;
     if let Err(error) = write_files(paths, app, &github_token, owner, group, systemctl) {
         // A failed add leaves nothing behind, including its row.
-        remove_files(paths, &app.name);
-        let _ = store.remove_app(&app.name).await;
-        return Err(error);
+        let mut leftovers = Vec::new();
+        if let Err(cleanup) = remove_files(paths, &app.name) {
+            leftovers.push(cleanup.to_string());
+        }
+        if let Err(cleanup) = store.remove_app(&app.name).await {
+            leftovers.push(format!("cannot remove the row: {cleanup}"));
+        }
+        if leftovers.is_empty() {
+            return Err(error);
+        }
+        return Err(AdminError::RollbackFailed {
+            original: error.to_string(),
+            leftovers: leftovers.join("; "),
+        });
     }
     Ok(token)
 }
@@ -131,7 +148,7 @@ pub async fn remove<S: Store>(store: &S, paths: &Paths, name: &AppName, systemct
             &format!("toesighouer-deploy@{}.path", name.as_str()),
         ],
     )?;
-    remove_files(paths, name);
+    remove_files(paths, name)?;
     store.remove_app(name).await?;
     systemctl_run(systemctl, &["daemon-reload"])
 }
@@ -207,7 +224,7 @@ fn drop_in_text(paths: &Paths, app: &App) -> String {
          Environment=TOESIGHOUER_APP={name}\n\
          Environment=TOESIGHOUER_REPO={repo}\n\
          Environment=TOESIGHOUER_STACK={stack}\n\
-         Environment=TOESIGHOUER_ROOT={root}\n\
+         Environment=TOESIGHOUER_APP_ROOT={root}\n\
          Environment=TOESIGHOUER_UNIT={unit}\n\
          Environment=TOESIGHOUER_SPOOL={spool}\n",
         account = app.account,
@@ -253,13 +270,22 @@ fn systemctl_run(systemctl: &Path, args: &[&str]) -> Result<(), AdminError> {
     }
 }
 
-/// Deletes the files `app add` writes, ignoring what is already gone.
-fn remove_files(paths: &Paths, name: &AppName) {
-    let _ = fs::remove_dir_all(
+/// Deletes the files `app add` writes. A file that is already gone is fine. Any other failure
+/// stops the removal and names the path that stayed behind.
+fn remove_files(paths: &Paths, name: &AppName) -> Result<(), AdminError> {
+    let folders = [
         paths
             .systemd
             .join(format!("toesighouer-deploy@{}.service.d", name.as_str())),
-    );
-    let _ = fs::remove_dir_all(paths.etc.join(name.as_str()));
-    let _ = fs::remove_dir_all(paths.spool.join(name.as_str()));
+        paths.etc.join(name.as_str()),
+        paths.spool.join(name.as_str()),
+    ];
+    for folder in folders {
+        match fs::remove_dir_all(&folder) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(AdminError::io(format!("cannot delete {}", folder.display()), error)),
+        }
+    }
+    Ok(())
 }
