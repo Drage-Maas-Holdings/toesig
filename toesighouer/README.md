@@ -78,18 +78,22 @@ after the first install, so the new group membership applies.
 
 ## How do I upgrade it?
 
-Copy a release tarball and its checksum file into the inbox, the tarball first and the `.sha256`
-file last. A member of `toesighouer-admin` can do this without root.
+Copy the release tarball into the inbox first. Then copy the checksum file under a hidden name
+that the unit ignores, and rename it into place. A member of `toesighouer-admin` can do this
+without root.
 
 ```bash
 cp toesighouer-v0.3.0.tar.gz /srv/toesighouer/upgrade/
-cp toesighouer-v0.3.0.tar.gz.sha256 /srv/toesighouer/upgrade/
+cp toesighouer-v0.3.0.tar.gz.sha256 /srv/toesighouer/upgrade/.toesighouer-v0.3.0.tar.gz.sha256.part
+mv /srv/toesighouer/upgrade/.toesighouer-v0.3.0.tar.gz.sha256.part \
+    /srv/toesighouer/upgrade/toesighouer-v0.3.0.tar.gz.sha256
 ```
 
-The order matters. `toesighouer-upgrade.path` waits for a `.sha256` file
-(`PathExistsGlob=/srv/toesighouer/upgrade/*.sha256`), so the upgrade starts only when the checksum
-arrives. With one command for both files, the upgrade could start while the tarball is still being
-copied.
+`toesighouer-upgrade.path` waits for a `.sha256` file
+(`PathExistsGlob=/srv/toesighouer/upgrade/*.sha256`), so the upgrade starts the moment one exists.
+The tarball must already be complete by then. The `mv` happens inside one folder, so the checksum
+file appears whole and never half-written. The `.part` name does not match `*.sha256`, so the unit
+ignores it.
 
 `toesighouer-upgrade.path` starts `toesighouer upgrade`, which checks the checksum, unpacks the
 release into `/srv/toesighouer/releases/toesighouer-v0.3.0/`, runs the new binary's `backup` and
@@ -115,13 +119,24 @@ install -m 0644 toesighouer-upgrade.service /etc/systemd/system/   # name each c
 systemctl daemon-reload
 ```
 
-The release that changed `toesighouer-upgrade.path` from `DirectoryNotEmpty=` to `PathExistsGlob=`
-needs this too. Install `toesighouer-upgrade.path` as above, then run
-`systemctl daemon-reload` and `systemctl restart toesighouer-upgrade.path`.
+The first upgrade to a release that has `PathExistsGlob=` in `toesighouer-upgrade.path` needs the
+new unit installed before the drop. The old unit has `DirectoryNotEmpty=`, so it fires on the
+tarball alone and empties the inbox. Run by a person, as root, with the new release's tarball in
+your current folder:
+
+```bash
+tar -xzf toesighouer-v<version>.tar.gz ./deploy/toesighouer-upgrade.path
+install -m 0644 deploy/toesighouer-upgrade.path /etc/systemd/system/
+systemctl daemon-reload
+systemctl restart toesighouer-upgrade.path
+```
+
+Only then drop the pair into the inbox. The release workflow packs the tarball from a staging
+folder with `tar -C "$staging" .`, so every member name starts with `./`.
 
 A bad checksum leaves `current` where it was and empties the inbox. Fix the tarball or its
-checksum file and copy the pair again. Drop in one release at a time, and copy the tarball and
-its `.sha256` file together.
+checksum file and copy the pair again. Drop in one release at a time, the tarball first, then its
+`.sha256` file.
 
 ## How do I roll back?
 
@@ -135,12 +150,15 @@ gh release download toesighouer-v0.2.0 --repo Drage-Maas-Holdings/toesig \
 scp toesighouer-v0.2.0.tar.gz toesighouer-v0.2.0.tar.gz.sha256 <admin>@<server>:
 ```
 
-Then, on the server, copy the tarball and then the `.sha256` file into the inbox. A member of
-`toesighouer-admin` can do this without root.
+Then, on the server, copy the tarball into the inbox, copy the `.sha256` file under a hidden name
+and rename it into place, as in the upgrade section. A member of `toesighouer-admin` can do this
+without root.
 
 ```bash
 cp toesighouer-v0.2.0.tar.gz /srv/toesighouer/upgrade/
-cp toesighouer-v0.2.0.tar.gz.sha256 /srv/toesighouer/upgrade/
+cp toesighouer-v0.2.0.tar.gz.sha256 /srv/toesighouer/upgrade/.toesighouer-v0.2.0.tar.gz.sha256.part
+mv /srv/toesighouer/upgrade/.toesighouer-v0.2.0.tar.gz.sha256.part \
+    /srv/toesighouer/upgrade/toesighouer-v0.2.0.tar.gz.sha256
 ```
 
 An older release refuses to start against a database that a newer release migrated. The upgrade
@@ -172,13 +190,13 @@ sudo systemctl restart <unit>
 ```
 
 The next webhook call deploys the latest release again and undoes this rollback. To keep the
-rollback, stop the app's path unit until a fixed release is out, then start it again. Run by a
-person, as root:
+rollback, disable the app's path unit until a fixed release is out, then enable it again. Disabling
+survives a reboot. Run by a person, as root:
 
 ```bash
-sudo systemctl stop toesighouer-deploy@<app>.path
+sudo systemctl disable --now toesighouer-deploy@<app>.path
 # after the fixed release is out
-sudo systemctl start toesighouer-deploy@<app>.path
+sudo systemctl enable --now toesighouer-deploy@<app>.path
 ```
 
 ## How do I add an app?

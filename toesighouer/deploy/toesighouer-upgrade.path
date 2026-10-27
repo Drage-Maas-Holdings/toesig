@@ -1,5 +1,5 @@
 [Unit]
-Description=Start an upgrade when a release tarball arrives in the inbox
+Description=Start an upgrade when a release checksum file arrives in the inbox
 
 [Path]
 PathExistsGlob=/srv/toesighouer/upgrade/*.sha256
