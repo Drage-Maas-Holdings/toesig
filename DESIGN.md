@@ -91,7 +91,7 @@ Each cron run:
 - Recovery: title `<name> is up`, priority `0`, message with the URL and how long it was down.
 - Weekly: title `Weekly uptime`, priority `0`, one line per monitor, paused ones included, with its uptime over the last 7 days from the `check_hours` counters, or `no checks`. Downs are not counted, because no down history is stored. A missed Monday 06:00 UTC run sends no summary that week. A summary over Pushover's 1,024-character limit is split on whole lines, and the titles become `Weekly uptime (1 of N)` onwards.
 - Pushover takes a message of at most 1,024 characters and a title of at most 250. A down or recovery message that is longer is cut to 1,024, ending with `…`. Titles are not cut, because a monitor name is at most 60 characters.
-- Log lines never carry `PUSHOVER_TOKEN` or `PUSHOVER_USER`: a network error has both replaced with `[secret]`.
+- Log lines never carry `PUSHOVER_TOKEN` or `PUSHOVER_USER`: a network error and a refusal body both have them replaced with `[secret]`.
 - Times in pushes are SAST, which is UTC+2 all year, written as `14:05` or `20 October 2026 14:05`.
 
 ## Desktop app
