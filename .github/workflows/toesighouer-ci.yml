@@ -1,0 +1,30 @@
+name: Toesighouer CI
+
+on:
+  push:
+    paths:
+      - "toesighouer/**"
+      - ".github/workflows/toesighouer-ci.yml"
+  pull_request:
+    paths:
+      - "toesighouer/**"
+      - ".github/workflows/toesighouer-ci.yml"
+
+defaults:
+  run:
+    working-directory: toesighouer
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --all-features --locked -- -D warnings
+      - run: cargo test --all-features --locked
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: toesighouer/Cargo.toml
+          command: check

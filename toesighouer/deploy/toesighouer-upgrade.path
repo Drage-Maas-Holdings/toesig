@@ -1,0 +1,9 @@
+[Unit]
+Description=Start an upgrade when a release checksum file arrives in the inbox
+
+[Path]
+PathExistsGlob=/srv/toesighouer/upgrade/*.sha256
+Unit=toesighouer-upgrade.service
+
+[Install]
+WantedBy=multi-user.target

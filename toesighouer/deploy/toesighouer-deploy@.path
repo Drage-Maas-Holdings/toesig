@@ -1,0 +1,9 @@
+[Unit]
+Description=Start a deploy for %i when a request file arrives
+
+[Path]
+DirectoryNotEmpty=/var/spool/toesighouer/%i
+Unit=toesighouer-deploy@%i.service
+
+[Install]
+WantedBy=multi-user.target

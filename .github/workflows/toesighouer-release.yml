@@ -1,0 +1,42 @@
+name: Toesighouer release
+
+on:
+  push:
+    tags:
+      - "toesighouer-v*"
+
+permissions:
+  contents: write
+
+defaults:
+  run:
+    working-directory: toesighouer
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the toolchain from rust-toolchain.toml
+        run: rustup show
+      - name: Build the release binary from Cargo.lock
+        run: cargo build --release --locked
+      - name: Pack the binary, deploy/ and install.sh
+        run: |
+          version="${GITHUB_REF_NAME#toesighouer-}"
+          asset="toesighouer-${version}"
+          staging="$(mktemp -d)"
+          install -m 0755 target/release/toesighouer "$staging/toesighouer"
+          cp -r deploy "$staging/deploy"
+          install -m 0755 deploy/install.sh "$staging/install.sh"
+          chmod 0755 "$staging"
+          tar -czf "${asset}.tar.gz" -C "$staging" .
+          sha256sum "${asset}.tar.gz" > "${asset}.tar.gz.sha256"
+          echo "ASSET=${asset}" >> "$GITHUB_ENV"
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            "${ASSET}.tar.gz" "${ASSET}.tar.gz.sha256" \
+            --title "$GITHUB_REF_NAME" --generate-notes

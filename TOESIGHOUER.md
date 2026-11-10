@@ -1,6 +1,6 @@
 # Toesighouer
 
-Toesighouer is the part of Toesig that runs on every production server. It is planned and not built. This file holds everything decided about it so far, collected on 26 October 2026 from `prompts/default-stack.md` in the configs repo (the deploy webhook, decided 24 October 2026) and from app 3 of `APPS.md` in `ds-poc` (the audit and event log). `prompts/default-stack.md` still describes what each stack expects from Toesighouer. This file is where its own design grows.
+Toesighouer is the part of Toesig that runs on every production server. The deploy webhook is built, in `toesighouer/` (#12). The audit and event log and the alert signals are planned. This file holds everything decided about it so far, collected on 26 October 2026 from `prompts/default-stack.md` in the configs repo (the deploy webhook, decided 24 October 2026) and from app 3 of `APPS.md` in `ds-poc` (the audit and event log). `prompts/default-stack.md` still describes what each stack expects from Toesighouer. This file is where its own design grows.
 
 ## Why it comes first
 
@@ -35,9 +35,20 @@ The steps after unpacking differ per stack:
 
 | Stack | Steps |
 |---|---|
-| SEO | `seo-forms check` on the release, switch `current`, restart `seo-forms@<client>` |
-| Classic | Install the wheels with hashes, copy the database with `sqlite3 .backup` to `backups/pre-<commit>.sqlite3`, `migrate`, `collectstatic`, switch `current`, restart |
-| Standalone API | `NAME backup`, `NAME migrate`, switch `current`, restart |
+| SEO | `seo-forms check --config forms.toml --site public/` in the release folder, switch `current`, restart `seo-forms@<client>` |
+| Classic | Link `<release>/.env` to `<root>/.env` (the deploy fails first if that file is missing), install the wheels with hashes, copy the database with `sqlite3 .backup` to `backups/pre-<tag>.sqlite3`, `migrate`, `collectstatic`, switch `current`, restart |
+| Standalone API | `NAME backup`, `NAME migrate`, switch `current`, restart. The first deploy has no database, so it skips `backup` and runs `NAME migrate --database-url 'sqlite:<root>/data/NAME.db?mode=rwc'`, which creates it |
+
+### How the webhook is built (decided 26 October 2026, #12)
+
+- The webhook is `POST /hooks/deploy` with `Authorization: Bearer <token>`. It ignores the body and refuses one over 1 KiB. `/v1/` is kept for the audit log.
+- Apps live in Toesighouer's SQLite database: name, repo, account, stack, app folder, unit, and the SHA-256 of a random 32-byte deploy token. The webhook compares the hash against every stored hash in constant time.
+- A person registers an app as root with `toesighouer app add`. It prints the deploy token once, which becomes the repo's GitHub secret. It also creates `/var/spool/toesighouer/<app>/`, writes the drop-in for `toesighouer-deploy@<app>.service` and the root-owned read-only GitHub token at `/etc/toesighouer/<app>/github-token`, and enables `toesighouer-deploy@<app>.path`. The database row is written as the `toesighouer` account through the hidden `toesighouer store add|remove|list` commands, and `app remove` deletes it the same way. `app add` refuses an `--account` that is not a Linux account name, a `--repo` that is not `owner/name`, a `--unit` that is not a systemd unit name ending in `.service`, and a `--root` that is not an absolute path or that contains whitespace, `%`, `"` or `\`. `app remove` undoes all of it.
+- The deploy job is `toesighouer deploy <app>`. It runs as the app's account, reads its settings from the drop-in's environment and reads the GitHub token from its runtime folder. A root `ExecStartPre=+` line in the template unit copies it there from `/etc/toesighouer/<app>/github-token` as mode 0400, owned by the account named in the drop-in's `TOESIGHOUER_ACCOUNT` (systemd's `%u` is always root in a system unit). The drop-in holds no credential line, so the template unit carries the one copy. Each run clears the spool, so overlapping calls collapse into one deploy. A release that is already current is skipped. Release folders are named after the release tag.
+- In the deploy unit, two lines run as root: the token copy in `ExecStartPre=+`, and the restart in `ExecStartPost=+`, which runs only when the job left a `switched` marker in its runtime folder. A failed restart fails the unit. The upgrade unit has its own root restart line, with the same rule.
+- Agents never run as root on a server. A person runs `install.sh` and `app add` and `app remove`. Upgrades go through `/srv/toesighouer/upgrade/`, which the `toesighouer-admin` group can write: a tarball dropped there, then its checksum, start `toesighouer upgrade` through `toesighouer-upgrade.path`, which waits for the `*.sha256` file. The upgrade backs up, migrates, switches `current` and restarts. A rollback drops an earlier release into the same inbox. Toesighouer never deploys itself through its own webhook.
+- Toesighouer releases come from `toesighouer-v<version>` tags. `toesighouer/README.md` is the runbook.
+- The end-to-end target is the `Drage-Maas-Holdings/toesig-mock-app` repo on `mock-it-trust`, where Tailscale ends TLS in front of Caddy.
 
 ## The audit and event log
 
@@ -57,7 +68,7 @@ Mock data for tests: 8 to 10 API keys with different labels, and 300 to 500 audi
 
 The Worker today is an HTTP uptime monitor with ntfy pushes (`DESIGN.md`). Toesighouer can use it in two steps.
 
-1. **Uptime, with no Worker change.** Add each server's Toesighouer `/healthz` address as a monitor in the desktop app. The Worker checks it every minute and pushes to ntfy when it goes down. Each server uses one of the 20 monitors.
+1. **Uptime, with no Worker change.** Add each server's Toesighouer `/healthz` address as a monitor in the desktop app. The Worker checks it every minute and pushes to ntfy when it goes down. Each server uses one of the 20 monitors. The Worker checks from Cloudflare, so the address must be public: Caddy's hostname on a real server, or a Funnel path on a tailnet-only machine such as `mock-it-trust`. ntfy.sh's free tier limits pushes by IP address and refuses the Worker's, because Cloudflare's addresses are shared. Getting pushes delivered is #21.
 2. **Alerts, with a Worker change.** A failed deploy, a failed backup or a Caddy certificate renewal failure needs a new Worker route that accepts a signal from a server and sends an ntfy push. That route needs a token per server, which overlaps with the project tokens in "Planned full design" in `DESIGN.md`. A signal holds the server name, the kind of failure and a time, and nothing from the log.
 
 ## Validation
@@ -83,7 +94,7 @@ Adapted from the end-to-end checks of app 3 in `ds-poc/APPS.md`. Run them on the
 
 - **Most tests call the webhook by hand.** Let CI publish the release, then send the same request from `runner` or the laptop over the tailnet: `curl -X POST https://mock-it-trust.tail9f6fa3.ts.net/<webhook path> -H "Authorization: Bearer <deploy token>"`. Everything after the call is the same as a call from GitHub.
 - **The full end-to-end test uses Tailscale Funnel, limited to the webhook path.** Funnel puts one port of a tailnet device on the public internet, so the unchanged CI workflow can call `https://mock-it-trust.tail9f6fa3.ts.net/<webhook path>`.
-  - Funnel opens a whole port, not a path. Mount only the webhook path on that port: `tailscale funnel --bg --set-path /<webhook path> http://127.0.0.1:<port>`. Anything else mounted on the same port goes public with it, so other tailnet-only addresses on the container use another port.
+  - Funnel opens a whole port, not a path. Mount only the webhook path on that port: `tailscale funnel --bg --set-path /hooks/deploy http://127.0.0.1:<port>/hooks/deploy`. Tailscale strips the mounted prefix before it proxies, so the target repeats the path; otherwise Toesighouer receives `/` and answers 404. Anything else mounted on the same port goes public with it, so other tailnet-only addresses on the container use another port.
   - Check before the test: `tailscale funnel status` lists only the webhook path, a request from outside the tailnet to any other path gets 404, and a request to the webhook path reaches Toesighouer with the path it expects.
   - Use a test deploy token, never one that a real server keeps.
   - Turn it off after the test with `tailscale funnel reset`.
@@ -92,9 +103,6 @@ Adapted from the end-to-end checks of app 3 in `ds-poc/APPS.md`. Run them on the
 
 ## Open questions
 
-- How Toesighouer itself is installed and upgraded. It cannot deploy its own first install through its own webhook. The server setup script in the Open items of `prompts/default-stack.md` is a candidate.
 - Who writes audit events: Toesighouer only (deploys, backups), or the apps on the same server as well, and how an app reaches the log.
 - How long the audit log is kept, given that events cannot be deleted.
-- Whether the webhook and the audit log are one binary or two, since the webhook faces the internet and the log does not.
-- Where the server's token list and the systemd path unit live, and how a new repo is added to a server.
-- The webhook's URL path, which the Funnel test also needs.
+- How several servers are upgraded at once, and where the list of servers lives. Deferred until there is more than one server.

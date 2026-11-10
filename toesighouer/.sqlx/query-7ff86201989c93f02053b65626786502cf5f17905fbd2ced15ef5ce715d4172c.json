@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO apps (name, repo, account, stack, root, unit, token_hash)\n               VALUES (?, ?, ?, ?, ?, ?, ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "7ff86201989c93f02053b65626786502cf5f17905fbd2ced15ef5ce715d4172c"
+}

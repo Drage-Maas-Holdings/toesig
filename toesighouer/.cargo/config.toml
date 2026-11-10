@@ -1,0 +1,4 @@
+# sqlx checks queries against the cached query data in .sqlx/, so a build needs no database.
+# `make sqlx-prepare` sets SQLX_OFFLINE=false to refresh that data, which wins over this value.
+[env]
+SQLX_OFFLINE = "true"
