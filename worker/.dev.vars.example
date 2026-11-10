@@ -1,6 +1,7 @@
 # Copy to .dev.vars for `wrangler dev`. git ignores .dev.vars.
 # In production these are set with `wrangler secret put <NAME>`.
 ADMIN_API_TOKEN=dev-admin-token
-NTFY_URL=https://ntfy.sh/toesig-dev-topic
-# Set only for a protected or self-hosted ntfy topic.
-# NTFY_TOKEN=
+# The application token and your user key from the Pushover dashboard.
+# PUSHOVER_API_URL is not secret and comes from wrangler.jsonc.
+PUSHOVER_TOKEN=
+PUSHOVER_USER=

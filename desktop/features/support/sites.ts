@@ -6,16 +6,14 @@ import { SITES_PORT } from './constants';
 // Test sites. Any path under /site/ answers 200, or the status a scenario set for it with
 // POST /control/status?path=/site/a&status=503. The Worker checks these as monitors.
 //
-// A fake ntfy. POST /ntfy records the push the Worker sends, and GET /control/pushes lists
-// them. DELETE /control/pushes forgets them. POST /control/reset restores every site and
-// forgets the pushes.
+// A fake Pushover. POST /pushover reads the form the Worker sends and records its title,
+// priority and message. GET /control/pushes lists them. DELETE /control/pushes forgets them.
+// POST /control/reset restores every site and forgets the pushes.
 
 export type RecordedPush = {
   title: string | null;
   priority: string | null;
-  tags: string | null;
-  authorization: string | null;
-  body: string;
+  message: string | null;
 };
 
 const statuses = new Map<string, number>();
@@ -26,11 +24,6 @@ async function readBody(request: IncomingMessage): Promise<string> {
   for await (const chunk of request) chunks.push(chunk as Buffer);
   return Buffer.concat(chunks).toString('utf8');
 }
-
-const header = (request: IncomingMessage, name: string) => {
-  const value = request.headers[name];
-  return Array.isArray(value) ? value[0] : (value ?? null);
-};
 
 export function startSites(): Promise<Server> {
   const server = createServer(async (request, response) => {
@@ -45,15 +38,10 @@ export function startSites(): Promise<Server> {
       return send(status, status < 300 ? 'ok' : 'down');
     }
 
-    if (url.pathname === '/ntfy' && request.method === 'POST') {
-      pushes.push({
-        title: header(request, 'title'),
-        priority: header(request, 'priority'),
-        tags: header(request, 'tags'),
-        authorization: header(request, 'authorization'),
-        body: await readBody(request),
-      });
-      return send(200, 'ok');
+    if (url.pathname === '/pushover' && request.method === 'POST') {
+      const form = new URLSearchParams(await readBody(request));
+      pushes.push({ title: form.get('title'), priority: form.get('priority'), message: form.get('message') });
+      return send(200, '{"status":1}', 'application/json');
     }
 
     if (url.pathname === '/control/status' && request.method === 'POST') {

@@ -5,7 +5,7 @@ Toesig watches web addresses and tells you when one goes down. This is the inter
 ## What the interim version does
 
 - A Cloudflare Worker checks up to 20 web addresses, each at its own interval of 60 seconds or more.
-- A monitor is down after 2 failed checks in a row. The Worker then sends a push through ntfy, and sends another when the address works again, with the time it was down.
+- A monitor is down after 2 failed checks in a row. The Worker then sends a push through Pushover, and sends another when the address works again, with the time it was down.
 - On Mondays at 08:00 SAST the Worker sends a weekly summary with each monitor's uptime over the last 7 days.
 - The desktop app shows each monitor's uptime, heartbeats and response times, and adds, edits, pauses and deletes monitors.
 - Everything runs on the Cloudflare free plan. The Worker reads and writes one D1 database.
@@ -21,7 +21,7 @@ Toesig watches web addresses and tells you when one goes down. This is the inter
 
 - Node.js with npm, and the Rust toolchain with the Tauri prerequisites for Linux, to build the app.
 - A Cloudflare account on the free plan. The free plan allows 5 cron triggers per account, shared with your other Workers, and Toesig uses one. If the deploy fails for that reason, remove a trigger you no longer need first.
-- The ntfy app on your phone.
+- The Pushover app on your phone.
 
 ## Run the tests
 
@@ -35,7 +35,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 npm run test:e2e
 ```
 
-The end-to-end tests start a local Worker from `worker/`, with the wrangler installed there, and a small server that stands in for the monitored sites and for ntfy. Run `npm install` in `worker/` first. The tests need no Cloudflare login.
+The end-to-end tests start a local Worker from `worker/`, with the wrangler installed there, and a small server that stands in for the monitored sites and for Pushover. Run `npm install` in `worker/` first. The tests need no Cloudflare login.
 
 ## Deploy the Worker
 
@@ -61,21 +61,20 @@ Run every command in this section from `worker/`. You run them yourself, because
    npx wrangler d1 migrations apply DB --remote
    ```
 
-4. Make the secrets. Neither goes into the repository.
+4. Make the admin token, and get the two Pushover values. None goes into the repository.
 
    ```bash
    openssl rand -hex 32            # the admin token
-   echo "toesig-$(openssl rand -hex 12)"   # the ntfy topic name
    ```
 
-   Keep the admin token in your password manager. Anyone who knows the topic name can read the pushes, so treat it like a password too.
+   Keep the admin token in your password manager. Then create an application in your Pushover account: its application token is `PUSHOVER_TOKEN`, and the user key on the Pushover dashboard is `PUSHOVER_USER`.
 
 5. Store the secrets in the Worker. Each command asks you to paste the value.
 
    ```bash
    npx wrangler secret put ADMIN_API_TOKEN   # the admin token
-   npx wrangler secret put NTFY_URL          # https://ntfy.sh/<the topic name>
-   npx wrangler secret put NTFY_TOKEN        # only for a protected topic, otherwise skip this
+   npx wrangler secret put PUSHOVER_TOKEN    # the application token
+   npx wrangler secret put PUSHOVER_USER     # your user key
    ```
 
 6. Deploy.
@@ -94,9 +93,9 @@ Run every command in this section from `worker/`. You run them yourself, because
 
    The answer is `{"status":"ok","version":"0.1.0"}`.
 
-## Subscribe on your phone
+## Get the pushes on your phone
 
-Open the ntfy app and subscribe to the topic name from step 4. Use the same server as in `NTFY_URL`, which is `ntfy.sh` unless you host your own.
+Install the Pushover app and sign in with the account the application belongs to. The Worker sends to that account, up to 10,000 messages a month on the free plan.
 
 ## Install the app
 
@@ -123,7 +122,7 @@ Open Toesig from the launcher. It opens on Settings the first time. Enter the Wo
 
 - 20 monitors. The 21st is refused with "Toesig is limited to 20 monitors."
 - Only HTTP and HTTPS addresses. A check follows redirects, waits up to 10 seconds, and counts a final status of 200 to 299 as up.
-- A push that ntfy does not accept is logged and not retried.
+- A push is at most 1,024 characters. A longer down or recovery message is cut and ends with "...". A push that Pushover does not accept is logged and not retried.
 - Check results older than 30 days are deleted at 00:00 UTC.
 
 ## Planned

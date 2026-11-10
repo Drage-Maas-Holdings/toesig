@@ -66,10 +66,10 @@ Mock data for tests: 8 to 10 API keys with different labels, and 300 to 500 audi
 
 ## Signals to the Toesig Worker
 
-The Worker today is an HTTP uptime monitor with ntfy pushes (`DESIGN.md`). Toesighouer can use it in two steps.
+The Worker today is an HTTP uptime monitor with Pushover pushes (`DESIGN.md`). Toesighouer can use it in two steps.
 
-1. **Uptime, with no Worker change.** Add each server's Toesighouer `/healthz` address as a monitor in the desktop app. The Worker checks it every minute and pushes to ntfy when it goes down. Each server uses one of the 20 monitors. The Worker checks from Cloudflare, so the address must be public: Caddy's hostname on a real server, or a Funnel path on a tailnet-only machine such as `mock-it-trust`. ntfy.sh's free tier limits pushes by IP address and refuses the Worker's, because Cloudflare's addresses are shared. Getting pushes delivered is #21.
-2. **Alerts, with a Worker change.** A failed deploy, a failed backup or a Caddy certificate renewal failure needs a new Worker route that accepts a signal from a server and sends an ntfy push. That route needs a token per server, which overlaps with the project tokens in "Planned full design" in `DESIGN.md`. A signal holds the server name, the kind of failure and a time, and nothing from the log.
+1. **Uptime, with no Worker change.** Add each server's Toesighouer `/healthz` address as a monitor in the desktop app. The Worker checks it every minute and pushes through Pushover when it goes down. Each server uses one of the 20 monitors. The Worker checks from Cloudflare, so the address must be public: Caddy's hostname on a real server, or a Funnel path on a tailnet-only machine such as `mock-it-trust`. Pushover counts its monthly limit per account, so the Worker's shared Cloudflare address does not matter.
+2. **Alerts, with a Worker change.** A failed deploy, a failed backup or a Caddy certificate renewal failure needs a new Worker route that accepts a signal from a server and sends a Pushover push. That route needs a token per server, which overlaps with the project tokens in "Planned full design" in `DESIGN.md`. A signal holds the server name, the kind of failure and a time, and nothing from the log.
 
 ## Validation
 

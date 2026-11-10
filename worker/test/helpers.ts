@@ -71,7 +71,7 @@ export async function runCron(scheduledTime: number, cronEnv: Cloudflare.Env = e
 
 type SiteHandler = (url: string, init: RequestInit) => Response | Promise<Response>;
 
-/** Replaces global fetch, so monitored sites and ntfy answer from the handler. */
+/** Replaces global fetch, so monitored sites and Pushover answer from the handler. */
 export function stubFetch(handler: SiteHandler) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => handler(String(input), init ?? {}));
 }

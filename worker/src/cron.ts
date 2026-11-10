@@ -1,6 +1,6 @@
 import { sendAlerts } from './alerts';
 import { deleteOldHours, runChecks } from './checks';
-import { sendPush } from './ntfy';
+import { sendPush } from './push';
 import { weeklySummary } from './summary';
 
 const DAY_S = 86_400;
@@ -19,14 +19,13 @@ const isWeeklySummaryTime = (now: number) =>
 export async function runCron(env: Cloudflare.Env, scheduledTime: number): Promise<void> {
   const now = Math.floor(scheduledTime / 1000);
 
-  // The results are stored before any push goes out, so a failing ntfy cannot lose them.
+  // The results are stored before any push goes out, so a failing push cannot lose them.
   const outcomes = await runChecks(env.DB, now);
   await sendAlerts(env, outcomes);
 
   if (isMidnightUtc(now)) await deleteOldHours(env.DB, now);
 
   if (isWeeklySummaryTime(now)) {
-    const summary = await weeklySummary(env.DB, now);
-    if (summary) await sendPush(env, summary);
+    for (const push of await weeklySummary(env.DB, now)) await sendPush(env, push);
   }
 }

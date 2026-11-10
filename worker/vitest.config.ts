@@ -12,7 +12,9 @@ export default defineConfig(async () => {
         miniflare: {
           bindings: {
             ADMIN_API_TOKEN: 'test-admin-token',
-            NTFY_URL: 'https://ntfy.test/toesig',
+            PUSHOVER_API_URL: 'https://pushover.test/1/messages.json',
+            PUSHOVER_TOKEN: 'test-app-token',
+            PUSHOVER_USER: 'test-user-key',
             TEST_MIGRATIONS: migrations,
           },
         },
