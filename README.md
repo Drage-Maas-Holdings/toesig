@@ -122,7 +122,7 @@ Open Toesig from the launcher. It opens on Settings the first time. Enter the Wo
 
 - 20 monitors. The 21st is refused with "Toesig is limited to 20 monitors."
 - Only HTTP and HTTPS addresses. A check follows redirects, waits up to 10 seconds, and counts a final status of 200 to 299 as up.
-- A push is at most 1,024 characters. A longer down or recovery message is cut and ends with "...". A push that Pushover does not accept is logged and not retried.
+- A push is at most 1,024 characters. A longer down or recovery message is cut and ends with "…". A push that Pushover does not accept is logged and not retried.
 - Check results older than 30 days are deleted at 00:00 UTC.
 
 ## Planned

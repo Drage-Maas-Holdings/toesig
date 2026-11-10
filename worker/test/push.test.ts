@@ -235,6 +235,25 @@ describe('when Pushover fails', () => {
     expect(w.pushes).toHaveLength(1);
   });
 
+  it('secrets are scrubbed from a refused push', async () => {
+    const w = world({ 'https://shop.test': 503 });
+    w.pushover.answer = () =>
+      new Response(JSON.stringify({ status: 0, errors: [`token ${TOKEN} for user ${USER} is invalid`] }), {
+        status: 400,
+      });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await addMonitor({ url: 'https://shop.test' });
+
+    await runCron(T0);
+    await runCron(T0 + MIN);
+
+    const line = String(logged.mock.calls[0][0]);
+    expect(line).toContain('400');
+    expect(line).toContain('[secret]');
+    expect(line).not.toContain(TOKEN);
+    expect(line).not.toContain(USER);
+  });
+
   it('secrets are scrubbed from a network error', async () => {
     const w = world({ 'https://shop.test': 503 });
     w.pushover.answer = () => {

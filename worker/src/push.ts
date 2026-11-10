@@ -62,7 +62,7 @@ export async function sendPush(env: Cloudflare.Env, push: Push): Promise<void> {
       console.error("pushover answered 429: the month's Pushover quota is used up");
       return;
     }
-    console.error(`pushover answered ${response.status}: ${await refusalText(response)}`);
+    console.error(`pushover answered ${response.status}: ${scrub(await refusalText(response), env)}`);
   } catch (err) {
     console.error(`pushover push failed: ${scrub(err, env)}`);
   }
