@@ -2,7 +2,7 @@
 declare namespace Cloudflare {
   interface Env {
     ADMIN_API_TOKEN: string;
-    NTFY_URL: string;
-    NTFY_TOKEN?: string;
+    PUSHOVER_TOKEN: string;
+    PUSHOVER_USER: string;
   }
 }

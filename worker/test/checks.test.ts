@@ -250,11 +250,11 @@ describe('storing results', () => {
 });
 
 describe('a monitor changed while its check runs', () => {
-  /** Serves the monitored site by running `during` first, as the admin API would meanwhile. ntfy calls are recorded. */
+  /** Serves the monitored site by running `during` first, as the admin API would meanwhile. Push calls are recorded. */
   function slowSite(during: () => Promise<unknown>, respond: () => Response) {
     const pushes: string[] = [];
     stubFetch(async (url) => {
-      if (url === env.NTFY_URL) {
+      if (url === env.PUSHOVER_API_URL) {
         pushes.push(url);
         return new Response('ok');
       }

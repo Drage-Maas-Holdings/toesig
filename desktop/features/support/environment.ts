@@ -58,7 +58,11 @@ export async function startTestEnvironment(dir: string) {
       '--var',
       `ADMIN_API_TOKEN:${ADMIN_KEY}`,
       '--var',
-      `NTFY_URL:http://127.0.0.1:${SITES_PORT}/ntfy`,
+      `PUSHOVER_API_URL:http://127.0.0.1:${SITES_PORT}/pushover`,
+      '--var',
+      'PUSHOVER_TOKEN:e2e-token',
+      '--var',
+      'PUSHOVER_USER:e2e-user',
     ],
     // Its own process group, so stopping it also stops workerd.
     { cwd: WORKER_DIR, env, stdio: 'ignore', detached: true },

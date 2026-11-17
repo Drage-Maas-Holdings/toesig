@@ -4,7 +4,7 @@ OUT OF SCOPE
 - 20 October 2026 | #1 | The Django SDK, error ingestion and error grouping. | The full design in DESIGN.md, later issues.
 - 20 October 2026 | #1 | Database health monitoring and registered database assets. | Later issue.
 - 20 October 2026 | #1 | The incident lifecycle with acknowledge and resolve, and project tokens. | Later issue.
-- 20 October 2026 | #1 | The HMAC-signed generic webhook and email alerts. | ntfy only for now.
+- 20 October 2026 | #1 | The HMAC-signed generic webhook and email alerts. | Pushover only for now.
 - 20 October 2026 | #1 | TCP port, ping, keyword and database monitors. | HTTP(S) only for now.
 - 20 October 2026 | #1 | Certificate expiry (the reference's "Cert Exp." figure). | A Worker's fetch does not expose the certificate.
 - 20 October 2026 | #1 | The SSH section that will replace the "Status Page" button, and public status pages. | Later issue.
@@ -15,7 +15,10 @@ OUT OF SCOPE
 - 26 October 2026 | #12 | Rolling data back on a rollback. | A deploy never rolls data back.
 - 26 October 2026 | #12 | Toesighouer deploying itself through its own webhook. | Upgrades go through its inbox folder.
 - 26 October 2026 | #12 | Caddy certificates on machines that only the tailnet reaches. | Tailscale ends TLS on mock-it-trust.
-- 27 October 2026 | #12 | Getting Worker pushes past ntfy.sh's 429 for shared Cloudflare IP addresses. | Worker bug #21.
+- 10 November 2026 | #21 | Retries and dead-letter handling for pushes. | A failed push is logged only.
+- 10 November 2026 | #21 | Emergency priority (2) for down pushes. | Could become a per-monitor setting later.
+- 10 November 2026 | #21 | A second alert channel, such as email, as a fallback. | Pushover only.
+- 10 November 2026 | #21 | The average ping meter in the desktop app. | Its own issue, #23.
 DECISIONS
 - 26 October 2026 | - | Toesighouer is designed and built in this repo, in `toesighouer/`, from `TOESIGHOUER.md`. It comes before the SEO, Classic and Standalone API tests in `ds-poc`, which deploy through it. | Moved here from app 3 of `ds-poc/APPS.md` and from `prompts/default-stack.md`.
 NOTES

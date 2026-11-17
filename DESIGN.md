@@ -1,6 +1,6 @@
 # Toesig design
 
-Toesig is a personal monitoring tool. The part built now is an uptime monitor. A Cloudflare Worker checks HTTP(S) monitors every minute, stores the results in D1 and sends ntfy push notifications. A Tauri desktop app shows and manages the monitors, laid out like Uptime Kuma (`uptime-kuma-ref.jpeg`). Later issues add features to the same Worker and app. The fuller design agreed on 14 October 2026 (SDK, error tracking, incidents) is under "Planned full design" at the end and is not built. Toesighouer, the part that runs on every production server, has its own design in `TOESIGHOUER.md`.
+Toesig is a personal monitoring tool. The part built now is an uptime monitor. A Cloudflare Worker checks HTTP(S) monitors every minute, stores the results in D1 and sends Pushover push notifications. A Tauri desktop app shows and manages the monitors, laid out like Uptime Kuma (`uptime-kuma-ref.jpeg`). Later issues add features to the same Worker and app. The fuller design agreed on 14 October 2026 (SDK, error tracking, incidents) is under "Planned full design" at the end and is not built. Toesighouer, the part that runs on every production server, has its own design in `TOESIGHOUER.md`.
 
 ## Layout
 
@@ -28,7 +28,7 @@ Each folder has its own `package.json`, `node_modules` and tests. Commands below
 - TypeScript, Wrangler 4, one Worker named `toesig` on its `*.workers.dev` URL, one D1 database bound as `DB`. There is no web framework. `src/index.ts` exports `fetch` and `scheduled`.
 - One cron trigger, `* * * * *`. The same run checks monitors, deletes old results at 00:00 UTC and sends the weekly summary on Mondays at 06:00 UTC (08:00 SAST).
 - The account is on the Workers free plan: 100,000 D1 rows written and 5 million read per day, 50 subrequests and 10 ms of CPU per cron run, and 5 cron triggers per account. The data model below is shaped by these numbers.
-- Secrets, set with `wrangler secret put`: `ADMIN_API_TOKEN` (required), `NTFY_URL` (required, the full ntfy topic URL) and `NTFY_TOKEN` (optional). Local runs read them from `worker/.dev.vars`, which git ignores.
+- Secrets, set with `wrangler secret put`: `ADMIN_API_TOKEN` (required), `PUSHOVER_TOKEN` (required, the application token from the Pushover dashboard) and `PUSHOVER_USER` (required, your Pushover user key). `PUSHOVER_API_URL` is a plain var in `wrangler.jsonc`. Local runs read the secrets from `worker/.dev.vars`, which git ignores.
 - `GET /health` needs no token and returns `{"status":"ok","version":"<package.json version>"}`.
 - Every other route needs `Authorization: Bearer <ADMIN_API_TOKEN>`, compared in constant time. A missing or wrong token gets `401 {"error":"unauthorized"}` and changes nothing.
 - CORS answers only the origins `tauri://localhost` and `http://localhost` with any port. Other origins get no CORS headers. The desktop app calls the Worker from Rust, so it does not depend on CORS.
@@ -86,10 +86,12 @@ Each cron run:
 
 ### Pushes
 
-- A push is a `POST` to `NTFY_URL` with a plain-text body and the ntfy headers `Title`, `Priority` and `Tags`. When `NTFY_TOKEN` is set, it goes in `Authorization: Bearer`.
-- Down: title `<name> is down`, priority `high`, body with the URL, the reason and the time of the first failure.
-- Recovery: title `<name> is up`, priority `default`, body with the URL and how long it was down.
-- Weekly: title `Weekly uptime`, priority `default`, one line per monitor, paused ones included, with its uptime over the last 7 days from the `check_hours` counters, or `no checks`. Downs are not counted, because no down history is stored. A missed Monday 06:00 UTC run sends no summary that week.
+- A push is a form `POST` to `PUSHOVER_API_URL` (which defaults to `https://api.pushover.net/1/messages.json`) with `token`, `user`, `title`, `message` and `priority`. Priority `1` is high and `0` is normal. A refused answer is logged once with its HTTP status and Pushover's `errors` text, and never retried. A 429 is logged as the month's Pushover quota being used up.
+- Down: title `<name> is down`, priority `1`, message with the URL, the reason and the time of the first failure.
+- Recovery: title `<name> is up`, priority `0`, message with the URL and how long it was down.
+- Weekly: title `Weekly uptime`, priority `0`, one line per monitor, paused ones included, with its uptime over the last 7 days from the `check_hours` counters, or `no checks`. Downs are not counted, because no down history is stored. A missed Monday 06:00 UTC run sends no summary that week. A summary over Pushover's 1,024-character limit is split on whole lines, and the titles become `Weekly uptime (1 of N)` onwards.
+- Pushover takes a message of at most 1,024 characters and a title of at most 250. A down or recovery message that is longer is cut to 1,024, ending with `…`. Titles are not cut, because a monitor name is at most 60 characters.
+- Log lines never carry `PUSHOVER_TOKEN` or `PUSHOVER_USER`: a network error and a refusal body both have them replaced with `[secret]`.
 - Times in pushes are SAST, which is UTC+2 all year, written as `14:05` or `20 October 2026 14:05`.
 
 ## Desktop app
@@ -121,7 +123,7 @@ Each cron run:
 
 | Layer | Command (folder) | Runs |
 |---|---|---|
-| Worker | `npm test` (`worker/`) | Vitest 5 with `@cloudflare/vitest-plugin` in workerd against a local D1 with the migrations applied. Tests call the Worker's `fetch` and `scheduled` handlers directly, using `createScheduledController` from `cloudflare:test` with a chosen `scheduledTime`. Outbound requests to monitored sites and ntfy are stubbed with `vi.spyOn(globalThis, 'fetch')`. |
+| Worker | `npm test` (`worker/`) | Vitest 5 with `@cloudflare/vitest-plugin` in workerd against a local D1 with the migrations applied. Tests call the Worker's `fetch` and `scheduled` handlers directly, using `createScheduledController` from `cloudflare:test` with a chosen `scheduledTime`. Outbound requests to monitored sites and Pushover are stubbed with `vi.spyOn(globalThis, 'fetch')`. The config binds fixed test values for `PUSHOVER_TOKEN`, `PUSHOVER_USER` and `PUSHOVER_API_URL`, so `worker/.dev.vars` cannot reach a test. |
 | Rust unit | `cargo test --manifest-path src-tauri/Cargo.toml` (`desktop/`) | Plain functions. `wiremock` stands in for the Worker in the `api` client tests, and an in-memory secret store stands in for the keyring. |
 | Frontend unit and component | `npm test` (`desktop/`) | Vitest 5 in jsdom with `@testing-library/svelte`, and `mockIPC` from `@tauri-apps/api/mocks` faking the Rust commands. |
 | End-to-end | `npm run test:e2e` (`desktop/`) | Gherkin scenarios in `desktop/features/` run by WebdriverIO 9 with `@wdio/tauri-service` 1.5 and Cucumber against a debug build with the `wdio` cargo feature, under `GDK_BACKEND=x11 xvfb-run -a`. |
@@ -129,7 +131,7 @@ Each cron run:
 End-to-end runs drive a real Worker. `onPrepare` in `wdio.conf.ts` does the following:
 1. It applies the migrations to a temporary local D1 (`wrangler d1 migrations apply DB --local --persist-to <tmp>`).
 2. It starts `wrangler dev` from `../worker` on port 8788 with the same `--persist-to` and test values for the secrets.
-3. It starts a small Node server (`features/support/sites.ts`) with two parts. Test pages answer 200 or 503 on demand, and a fake ntfy endpoint records the pushes it receives.
+3. It starts a small Node server (`features/support/sites.ts`) with two parts. Test pages answer 200 or 503 on demand, and a fake Pushover endpoint at `/pushover` reads the form body and records the title, priority and message.
 
 Scenarios run a check by calling `http://127.0.0.1:8788/cdn-cgi/local/scheduled?cron=*+*+*+*+*`, with a `time` parameter to step past an interval. `onComplete` stops both servers and removes the temporary folder. `browser.tauri.mock()` cannot intercept the app's own calls (see Taskflow's DESIGN.md), so scenarios use the real backend.
 
@@ -138,8 +140,9 @@ Scenarios run a check by calling `http://127.0.0.1:8788/cdn-cgi/local/scheduled?
 - 20 October 2026. The interim version is an uptime monitor only, built inside the free-plan limits. It allows at most 20 monitors with intervals of 60 seconds or more. Under 10 are expected until a VPS move.
 - 20 October 2026. Check results are packed into one row per monitor per hour (`check_hours`), which holds both the counters and the beats. That costs 2 rows written per check and keeps 30-day figures to 721 reads.
 - 20 October 2026. A check follows redirects and counts a final 2xx within 10 seconds as up. This replaces the "no redirects, JSON body" rule of the planned design for now.
-- 20 October 2026. A monitor goes down after 2 failed checks in a row and recovers on the first success. Each transition sends one ntfy push.
-- 20 October 2026. ntfy.sh on a long random topic. The topic URL is a secret, because anyone who knows it can read the pushes.
+- 20 October 2026. A monitor goes down after 2 failed checks in a row and recovers on the first success. Each transition sends one Pushover push.
+- 20 October 2026. The push service chosen that day was replaced on 10 November 2026 by Pushover (#21): it limited messages by IP address, and Cloudflare Workers share addresses, so it refused every push.
+- 10 November 2026 (#21). Pushover replaces the earlier push service. Its 10,000 free messages a month are counted per account, not per IP address, and Toesig sends far fewer. A down push is priority 1 and bypasses quiet hours; recovery and weekly pushes are priority 0. The emoji tags are dropped, and no sound is sent, so the sound chosen in the Pushover app applies. A failed push is logged and never retried. `PUSHOVER_API_URL` is a var, not a secret, so the end-to-end tests can point it at a fake endpoint.
 - 20 October 2026. The desktop app reaches the Worker only through the Rust `api` command, so the key stays in Rust and the webview needs no CSP or CORS exceptions for a user-chosen URL.
 - 20 October 2026. Monitors stand alone. Projects, tokens and incidents from the planned design are not built, and a later issue links monitors to projects.
 - 21 October 2026 (#1). A check's writes are conditional on the monitor being unchanged since the run read it (still present, not paused, same URL). A delete, pause or URL change during a running check therefore leaves no orphan row, sends no push and keeps the `pending` reset.

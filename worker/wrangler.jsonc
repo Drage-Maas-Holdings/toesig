@@ -5,6 +5,7 @@
   "compatibility_date": "2026-10-01",
   "workers_dev": true,
   "observability": { "enabled": true },
+  "vars": { "PUSHOVER_API_URL": "https://api.pushover.net/1/messages.json" },
   "triggers": { "crons": ["* * * * *"] },
   "d1_databases": [
     {
